@@ -175,6 +175,7 @@ function renderAutomation(){
     return '<article class="daily-block"><div class="panel-head"><h3>'+safe(d.day)+'</h3><span class="pill">'+safe(({done:'作成済み',running:'作成中',failed:'作成失敗'})[d.state]||d.state)+'</span></div>'+
     (d.error?'<p class="form-error">'+safe(d.error)+'</p>':'')+
     (d.summary?'<p class="notice subdued">'+safe(d.summary)+'</p>':'')+
+    (d.snapshot?'<p class="muted small">作成時の比較：'+fmt(d.snapshot.n)+'件・表示中央値 '+safe(d.snapshot.median_views??'—')+'・返信 '+fmt(d.snapshot.replies)+'件</p>':'')+
     (d.source?'<p class="muted small">作成元：'+safe(d.source)+'</p>':'')+
     posts.map(x=>'<div class="daily-item"><div><b>'+safe(x.slot)+'</b><small>'+safe(x.p?stateNames[x.p.status]:'削除済み／一覧外')+'</small></div><div>'+safe(x.p?.raw_text||'')+'</div>'+(x.p&&['draft','scheduled','failed'].includes(x.p.status)?'<button type="button" class="btn subtle sm" data-action="edit" data-id="'+safe(x.p.id)+'">編集</button>':'')+'</div>').join('')+
     (hasDraft?'<button type="button" class="btn primary" data-approve-day="'+safe(d.day)+'">確認済みの原稿を予約する</button>':'')+'</article>';
