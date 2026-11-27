@@ -165,19 +165,21 @@ async function loadAutomation(){
 }
 function renderAutomation(){
   if(!autoData)return;
-  const {config,days,report,ai,day}=autoData;
+  const {config,days,report,ai,day,knowledge}=autoData;
+  $('#knowledgeStatus').textContent=!knowledge?.configured?'未設定：Cloudflare Secret KNOWLEDGE_GITHUB_TOKEN が必要です。':knowledge.error?'同期エラー：'+knowledge.error:knowledge.successDay?'最終成功：'+knowledge.successDay+'（比較可能な投稿：'+knowledge.count+'件）':'設定済み・初回同期待ち';
+  $('#knowledgeSyncBtn').disabled=!knowledge?.configured;
   $('#autoEnabled').value=String(config.enabled);$('#autoMode').value=config.mode;$('#autoEngagement').value=String(config.engagement);
   $('#automationAi').textContent=ai?'文章作成機能：接続済み':'文章作成機能：未接続（当日原稿のみ利用可能）';
   $('#generateDailyBtn').textContent=day+' の4件を作成';
   $('#dailyRuns').innerHTML=days.length?days.map(d=>{
-    const posts=(d.ids||[]).map(x=>({slot:x.slot,p:app.posts.find(p=>p.id===x.id)}));
+    const posts=(d.ids||[]).map(x=>({slot:x.slot,pattern:x.pattern,p:app.posts.find(p=>p.id===x.id)}));
     const hasDraft=posts.some(x=>x.p?.status==='draft'&&Date.parse(d.day+'T'+x.slot+':00+09:00')>Date.now()+60000);
     return '<article class="daily-block"><div class="panel-head"><h3>'+safe(d.day)+'</h3><span class="pill">'+safe(({done:'作成済み',running:'作成中',failed:'作成失敗'})[d.state]||d.state)+'</span></div>'+
     (d.error?'<p class="form-error">'+safe(d.error)+'</p>':'')+
     (d.summary?'<p class="notice subdued">'+safe(d.summary)+'</p>':'')+
     (d.snapshot?'<p class="muted small">作成時の比較：'+fmt(d.snapshot.n)+'件・表示中央値 '+safe(d.snapshot.median_views??'—')+'・返信 '+fmt(d.snapshot.replies)+'件</p>':'')+
     (d.source?'<p class="muted small">作成元：'+safe(d.source)+'</p>':'')+
-    posts.map(x=>'<div class="daily-item"><div><b>'+safe(x.slot)+'</b><small>'+safe(x.p?stateNames[x.p.status]:'削除済み／一覧外')+'</small></div><div>'+safe(x.p?.raw_text||'')+'</div>'+(x.p&&['draft','scheduled','failed'].includes(x.p.status)?'<button type="button" class="btn subtle sm" data-action="edit" data-id="'+safe(x.p.id)+'">編集</button>':'')+'</div>').join('')+
+    posts.map(x=>'<div class="daily-item"><div><b>'+safe(x.slot)+'</b><small>'+safe(x.p?stateNames[x.p.status]:'削除済み／一覧外')+'</small><small>'+safe(x.pattern||'未分類')+'</small></div><div>'+safe(x.p?.raw_text||'')+'</div>'+(x.p&&['draft','scheduled','failed'].includes(x.p.status)?'<button type="button" class="btn subtle sm" data-action="edit" data-id="'+safe(x.p.id)+'">編集</button>':'')+'</div>').join('')+
     (hasDraft?'<button type="button" class="btn primary" data-approve-day="'+safe(d.day)+'">確認済みの原稿を予約する</button>':'')+'</article>';
   }).join(''):'<div class="empty">原稿はまだありません。上のボタンから4件を作成できます。</div>';
   $('#automationReport').innerHTML='<p class="muted">'+safe(report.note)+'</p><div class="kpis">'+kpi('比較できる投稿',fmt(report.n),'公開から24時間以上')+kpi('表示数の中央値',report.median_views??'—','14日間の取得済み投稿')+kpi('合計返信数',fmt(report.replies),'同じ対象投稿')+'</div>'+
@@ -202,6 +204,7 @@ function renderEngagement(){
   }).join(''):'<div class="empty">該当する候補はありません。</div>';
 }
 function automationListeners(){
+  $('#knowledgeSyncBtn').addEventListener('click',()=>useBusy(async()=>{const r=await api('/api/automation/knowledge-sync','POST',{});await loadAutomation();toast(r.skipped?r.message:r.ok?'実測結果を保存しました。':r.error,!r.skipped&&!r.ok);}));
   $('#saveAutoSettings').addEventListener('click',()=>useBusy(async()=>{
     const config={enabled:$('#autoEnabled').value==='true',mode:$('#autoMode').value,engagement:$('#autoEngagement').value==='true'};
     if(config.enabled&&config.mode==='scheduled'&&autoData?.config.mode!=='scheduled'&&!confirm('毎日作成された4件を確認なしで予約・公開する設定です。原稿の内容は自動作成なので、最初は下書きで確認することをおすすめします。変更しますか？'))return;
