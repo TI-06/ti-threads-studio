@@ -62,7 +62,7 @@
           <p class="help-text">初期設定は下書き保存です。公開前に確認してください。停止しても既存の予約は取り消されません。</p><button class="btn primary" id="saveAutoSettings" type="button">設定を保存</button>
         </div><div class="panel"><h2>投稿する時間（日本時間）</h2><div class="spec-line"><b>07:40</b><span>仕事のあるある</span></div><div class="spec-line"><b>12:10</b><span>仕事で使える小ネタ</span></div><div class="spec-line"><b>18:40</b><span>開発・実務の経験</span></div><div class="spec-line"><b>21:10</b><span>会話・悩み</span></div><p class="help-text">朝6時に原稿を作成します。予約時刻は5分間隔で確認。無料枠の範囲で動作し、失敗時は画面で確認できます。</p></div></div>
         <div class="panel secondary-panel"><div class="panel-head"><h2>日別の原稿</h2><span id="automationAi" class="muted small"></span></div><div id="dailyRuns"></div></div>
-        <div class="panel secondary-panel"><h2>最近14日間の振り返り</h2><div id="automationReport"></div></div>
+        <div class="panel secondary-panel"><h2>運用結果のナレッジ保存</h2><p class="help-text">毎日23:20以降に、公開反応の集計のみをGitHubの知識ベースに保存します。非公開の表示数・本文・返信内容は送信しません。</p><p id="knowledgeStatus" class="notice subdued"></p><button type="button" class="btn subtle" id="knowledgeSyncBtn">今すぐ同期</button> <a class="btn subtle" href="https://github.com/TI-06/ti-docs/tree/main/knowledge/01-blog-sns-growth/threads-viral/operations" target="_blank" rel="noopener noreferrer">運用ナレッジ</a></div><div class="panel secondary-panel"><h2>最近14日間の振り返り</h2><div id="automationReport"></div></div>
       </section>
       <section id="engagementPage" class="page">
         <div class="page-heading"><div><h1>返信・交流</h1><p>自分への返信や関連投稿を確認し、内容を選んで返信します。</p></div><button type="button" class="btn primary" id="syncEngagementBtn">候補を取得</button></div>
