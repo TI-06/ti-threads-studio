@@ -90,3 +90,29 @@ dbTest('ログイン済みでも他サイトからの書き込みを拒否',asyn
  const x=makeEnv(),token=await issueSession(x.bindings.SESSION_SECRET);
  const res=await worker.fetch(new Request('https://studio.example/api/automation/settings',{method:'POST',headers:{Cookie:'ti_session='+token,Origin:'https://elsewhere.example'},body:'{}'}),x.bindings);assert.equal(res.status,403);
 });
+
+import {operationReport,renderOperation,syncKnowledge,knowledgeStatus} from '../src/knowledge.js';
+test('実測集計は公開24時間後の完全な新しい観測だけを採用し、秘密情報を出さない',()=>{
+ const day=86400000;const row=(id,metrics,other={})=>({id,published_at:fixed-2*day,observed_at:fixed,public_metrics:JSON.stringify(metrics),raw_text:'SECRET_BODY',views:987654321,...other});
+ const m={likes:3,replies:1,reposts:0,quotes:0};
+ const rows=[row('a',m),row('b',{...m,likes:7}),row('c',{likes:0}),row('d',m,{observed_at:fixed-1.5*day}),row('e',m,{published_at:fixed-100}),row('f',m,{observed_at:null})];
+ const r=operationReport(rows,[{ids:JSON.stringify([{id:'a',pattern:'共感から改善'},{id:'b',pattern:'secret-pattern'}])}],fixed);
+ assert.equal(r.n,2);assert.equal(r.today,1);assert.equal(r.eligible,5);assert.equal(r.totals.likes,10);assert.equal(r.groups.find(g=>g.pattern==='共感から改善').median,4);
+ const text=renderOperation(r);assert.match(text,/未分類/);assert.match(text,/サンプル不足/);assert.doesNotMatch(text,/SECRET_BODY|987654321|secret-pattern/);
+ assert.match(renderOperation(operationReport([],[],fixed)),/未取得/);
+});
+dbTest('ナレッジ同期は未設定なら通信せず、設定後は日中と最終集計のみ、失敗は再試行',async()=>{
+ const x=makeEnv(),env=x.bindings;
+ const writes=[];const req=async(url,opts)=>{assert.match(url,/^https:\/\/api.github.com\/repos\/TI-06\/ti-docs\/contents\//);assert.equal(opts.redirect,'error');if(opts.method==='PUT'){writes.push({url,body:JSON.parse(opts.body)});return Response.json({});}return new Response(null,{status:404});};
+ assert.equal((await syncKnowledge(env,fixed,req)).skipped,true);assert.equal(writes.length,0);
+ env.KNOWLEDGE_GITHUB_TOKEN='mock-secret';
+ const fail=await syncKnowledge(env,fixed,async()=>new Response('mock-secret',{status:403}));assert.equal(fail.ok,false);assert.doesNotMatch(fail.error,/mock-secret/);
+ assert.equal((await syncKnowledge(env,fixed,req)).ok,true);assert.equal(writes.length,2);
+ assert.equal((await syncKnowledge(env,fixed+1000,req)).skipped,true);
+ const end=slotAt('2026-11-28','23:20');
+ assert.equal((await syncKnowledge(env,end,req)).ok,true);assert.equal(writes.length,4);
+ assert.equal((await syncKnowledge(env,end+300000,req)).skipped,true);
+ assert.equal((await knowledgeStatus(env)).successDay,'2026-11-28');
+ assert.match(writes[0].url,/daily\/2026-11\/2026-11-28.md$/);
+ assert.doesNotMatch(JSON.stringify(writes),/mock-secret/);
+});
