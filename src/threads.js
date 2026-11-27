@@ -24,18 +24,25 @@ export async function metaApi(path,params={},token='',method='GET') {
   if(method==='GET') for(const [k,v] of Object.entries(params)) url.searchParams.set(k,String(v));
   return call(url.toString(),method,token,method==='POST'?params:null);
 }
+// OAuthが失敗した処理段階だけを返す。認証コードやトークンはエラーへ含めない。
+async function oauthStage(label,operation) {
+  try { return await operation(); }
+  catch(e) { throw new Error(`${label}: ${cleanError(e)}`); }
+}
 export async function exchangeCode(code,env,redirectUri) {
-  const short=await call(AUTH_BASE+'/oauth/access_token','POST','',{
+  const short=await oauthStage('認証コードから短期トークンを取得',()=>call(AUTH_BASE+'/oauth/access_token','POST','',{
     client_id:env.THREADS_APP_ID,client_secret:env.THREADS_APP_SECRET,code,
     grant_type:'authorization_code',redirect_uri:redirectUri
-  });
+  }));
   if (!short.access_token) throw new Error('短期トークンを取得できませんでした。');
   const url=new URL(AUTH_BASE+'/access_token');
   url.searchParams.set('grant_type','th_exchange_token');
   url.searchParams.set('client_secret',env.THREADS_APP_SECRET);
-  const long=await call(url.toString(),'GET',short.access_token);
+  // Threads公式仕様に従い、短期トークンをaccess_tokenとして渡す。
+  url.searchParams.set('access_token',short.access_token);
+  const long=await oauthStage('短期トークンから長期トークンに交換',()=>call(url.toString()));
   if (!long.access_token) throw new Error('長期トークンを取得できませんでした。');
-  const profile=await metaApi('/me',{fields:'id,username'},long.access_token);
+  const profile=await oauthStage('Threadsアカウント情報を取得',()=>metaApi('/me',{fields:'id,username'},long.access_token));
   return {token:long.access_token,userId:String(profile.id||short.user_id),username:String(profile.username||''),expiresIn:Number(long.expires_in||5184000)};
 }
 export async function saveConnection(env,profile) {
@@ -62,7 +69,10 @@ export async function refreshConnection(env,force=false) {
   if (row.expires_at<now) return {skipped:true,why:'expired'};
   try {
     const token=await decryptToken(row.token_iv,row.token_cipher,env.TOKEN_ENCRYPTION_SECRET);
-    const data=await call(AUTH_BASE+'/refresh_access_token?grant_type=th_refresh_token','GET',token);
+    const url=new URL(AUTH_BASE+'/refresh_access_token');
+    url.searchParams.set('grant_type','th_refresh_token');
+    url.searchParams.set('access_token',token);
+    const data=await call(url.toString());
     if(!data.access_token) throw new Error('更新されたトークンが返されませんでした。');
     const encrypted=await encryptToken(data.access_token,env.TOKEN_ENCRYPTION_SECRET);
     await env.DB.prepare("UPDATE connections SET token_iv=?,token_cipher=?,expires_at=?,token_refreshed_at=?,last_error='' WHERE id='main'")

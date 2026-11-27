@@ -138,3 +138,5 @@ GitHubにソースを登録し、Cloudflare Workers側で初回セットアッ�
 
 
 Threads認証時に「URLはブロックされています（1349168）」と出る場合：[OAuth設定の確認手順](docs/OAuth_エラー1349168.md)
+
+OAuth交換で「Session key invalid」が出た場合：[トークン交換エラーの調査と修正](docs/OAuth_Session_key_invalid.md)

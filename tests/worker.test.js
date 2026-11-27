@@ -22,7 +22,7 @@ function installMetaMock({failPublish=false}={}){
   const history=[];
   globalThis.fetch=async (url,opts={})=>{
     const path=new URL(url).pathname;
-    history.push({path,opts});
+    history.push({url:String(url),path,opts});
     if(path==='/oauth/access_token')return Response.json({access_token:'short-access-token',user_id:'123456789012'});
     if(path==='/access_token')return Response.json({access_token:'long-lived-secret-token',expires_in:5184000});
     if(path==='/v1.0/me')return Response.json({id:'123456789012',username:'my_threads'});
@@ -154,4 +154,61 @@ test('OAuth診断はログイン後のみ表示し、認証開始とトークン
     assert.ok(exchange);
     assert.equal(new URLSearchParams(exchange.opts.body).get('redirect_uri'),env.THREADS_REDIRECT_URI);
   } finally {mock.restore();}
+});
+
+
+test('Threads長期トークン交換は短期トークンをaccess_tokenとして渡す',async()=>{
+  const {env}=setup();
+  const mock=installMetaMock();
+  try {
+    const session=await login(env);
+    await connect(env,session);
+    const exchange=mock.history.find(x=>x.path==='/access_token');
+    assert.ok(exchange);
+    const uri=new URL(exchange.url);
+    assert.equal(uri.searchParams.get('grant_type'),'th_exchange_token');
+    assert.equal(uri.searchParams.get('access_token'),'short-access-token');
+    assert.equal(uri.searchParams.get('client_secret'),env.THREADS_APP_SECRET);
+    assert.equal(exchange.opts.headers.Authorization,undefined);
+  } finally {mock.restore();}
+});
+
+test('Metaのエラーには短期・長期の処理段階を付与する',async()=>{
+  const {env}=setup();
+  const session=await login(env);
+  const prev=globalThis.fetch;
+  try {
+    globalThis.fetch=async (url,opts={})=>{
+      if(new URL(url).pathname==='/oauth/access_token')return Response.json({error:{message:'Session key invalid.'}},{status:400});
+      throw new Error('Unexpected stage: '+url);
+    };
+    const oauth=await worker.fetch(request('/auth/start','GET',undefined,session),env);
+    const state=new URL(oauth.headers.get('Location')).searchParams.get('state');
+    const callback=await worker.fetch(request('/auth/callback?state='+encodeURIComponent(state)+'&code=one-time-code','GET'),env);
+    assert.equal(callback.status,400);
+    assert.match(await callback.text(),/認証コードから短期トークンを取得/);
+  } finally {globalThis.fetch=prev;}
+});
+
+test('長期トークン交換失敗時も段階とMetaエラーだけを返す',async()=>{
+  const {env}=setup();
+  const session=await login(env);
+  const prev=globalThis.fetch;
+  try {
+    globalThis.fetch=async (url)=>{
+      const path=new URL(url).pathname;
+      if(path==='/oauth/access_token')return Response.json({access_token:'secret-short-token',user_id:'123456'});
+      if(path==='/access_token')return Response.json({error:{message:'Session key invalid.',code:452,error_subcode:4279019}},{status:400});
+      throw new Error('Unexpected stage: '+path);
+    };
+    const oauth=await worker.fetch(request('/auth/start','GET',undefined,session),env);
+    const state=new URL(oauth.headers.get('Location')).searchParams.get('state');
+    const callback=await worker.fetch(request('/auth/callback?state='+encodeURIComponent(state)+'&code=test-code','GET'),env);
+    assert.equal(callback.status,400);
+    const body=await callback.text();
+    assert.match(body,/短期トークンから長期トークンに交換/);
+    assert.match(body,/Session key invalid/);
+    assert.doesNotMatch(body,/secret-short-token/);
+    assert.doesNotMatch(body,/test-code/);
+  } finally {globalThis.fetch=prev;}
 });
