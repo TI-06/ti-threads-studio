@@ -4,3 +4,15 @@
 @media(max-width:610px){.sidebar{position:fixed;z-index:20;transform:translateX(-100%);transition:transform .15s;width:246px;box-shadow:0 0 0 100vw transparent}.sidebar.open{transform:translateX(0);box-shadow:0 0 0 100vw #03152677}.mobile-menu{display:block;background:transparent;border:0;font-size:20px;color:#38506a}.topbar{height:60px;padding:0 13px;gap:10px}.bread{font-size:10px;flex:1}.local-time{display:none}.top-actions{gap:4px}.top-actions .btn{padding:8px;font-size:11px}.content{padding:23px 13px 60px}.page-heading{align-items:flex-start;flex-direction:column;margin-bottom:18px}.page-heading h1{font-size:23px}.page-heading .btn{margin-top:4px}.kpis{gap:9px}.kpi{padding:15px}.kpi .metric-num{font-size:26px}.panel{padding:16px;border-radius:11px}.panel-head.filters{align-items:flex-start;flex-direction:column}.filter-controls{width:100%}.filter-controls select{flex:1}.post-buttons .btn{font-size:10px}.schedule-inline{align-items:flex-start;flex-direction:column}.schedule-inline input{max-width:none}.analysis-row{grid-template-columns:1fr 55px 55px 55px;gap:6px}.analysis-amount{font-size:11px}.analysis-text{font-size:11px}.login-screen{grid-template-columns:1fr}.login-art{display:none}.login-panel{min-height:100vh}.login-inner h1{font-size:24px}}
 
 .quick-links{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0 5px}.quick-links button{border:1px solid #d7e4f1;background:#f3f8fd;color:#3d6992;font-size:11px;padding:6px 9px;border-radius:6px}.quick-links button:hover{background:#dceefc}
+
+/* Automated operation and conversation review */
+.daily-block{border-top:1px solid #e2e8f0;padding:18px 0;display:grid;gap:12px}
+.daily-block:first-child{border-top:0}.daily-block h3{margin:0;font-size:16px}
+.daily-item{display:grid;grid-template-columns:100px minmax(0,1fr) auto;align-items:start;gap:12px;background:#f7f9fc;padding:13px;border-radius:9px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.daily-item small{display:block;color:#64748b;font-size:11px;margin-top:6px}
+.auto-table{overflow-x:auto;margin-bottom:18px}.auto-table table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+.auto-table th,.auto-table td{padding:10px;border-bottom:1px solid #e2e8f0;white-space:nowrap}.auto-table th{background:#f7f9fc}
+#automationReport h3{margin:20px 0 8px;font-size:15px}
+#replyList textarea{width:100%;margin:8px 0 12px}
+#engagementLog p{margin:5px 0}.secondary-panel{margin-top:18px}
+@media(max-width:680px){.daily-item{grid-template-columns:70px minmax(0,1fr);gap:8px}.daily-item button{grid-column:2;justify-self:start}}
