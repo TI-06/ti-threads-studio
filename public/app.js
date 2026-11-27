@@ -27,7 +27,7 @@ async function init(){
   catch(e){showLogin();$('#loginError').textContent=e.message;}
   if(new URLSearchParams(location.search).has('connected')){history.replaceState(null,'','/');toast('Threadsアカウントを接続しました。');}
 }
-function goto(page){app.page=page;$$('.page').forEach(e=>e.classList.remove('active'));$(`#${page}Page`)?.classList.add('active');$$('.nav-btn').forEach(e=>e.classList.toggle('active',e.dataset.page===page));$('#breadCurrent').textContent=({home:'ダッシュボード',posts:'投稿一覧',editor:'投稿を作成',bulk:'一括登録',analysis:'投稿分析',settings:'設定'})[page]||'';$('.sidebar').classList.remove('open');if(page==='posts')renderPosts();if(page==='analysis')renderAnalysis();if(page==='settings')renderSettings();window.scrollTo(0,0);}
+function goto(page){app.page=page;$$('.page').forEach(e=>e.classList.remove('active'));$(`#${page}Page`)?.classList.add('active');$$('.nav-btn').forEach(e=>e.classList.toggle('active',e.dataset.page===page));$('#breadCurrent').textContent=({home:'ダッシュボード',posts:'投稿一覧',editor:'投稿を作成',bulk:'一括登録',analysis:'投稿分析',automation:'自動運用',engagement:'返信・交流',settings:'設定'})[page]||'';$('.sidebar').classList.remove('open');if(page==='posts')renderPosts();if(page==='analysis')renderAnalysis();if(page==='settings')renderSettings();if(page==='automation'||page==='engagement')loadAutomation().catch(e=>toast(e.message,true));window.scrollTo(0,0);}
 function kpi(title,num,foot){return `<div class="kpi"><div class="metric-label">${safe(title)}</div><div class="metric-num">${safe(num)}</div><div class="metric-foot">${safe(foot)}</div></div>`;}
 function renderHome(){
   const s=app.state;const list=app.posts;
@@ -143,7 +143,7 @@ function listeners(){
   document.addEventListener('click',e=>{const jump=e.target.closest('[data-goto]');if(jump){if(jump.dataset.goto==='editor')clearEditor();goto(jump.dataset.goto);return;}const nav=e.target.closest('[data-page]');if(nav){goto(nav.dataset.page);return;}const action=e.target.closest('[data-action]');if(action){doAction(action.dataset.action,action.dataset.id);}});
   $('#menuBtn').addEventListener('click',()=>$('.sidebar').classList.toggle('open'));
   $('#logoutBtn').addEventListener('click',()=>useBusy(async()=>{await api('/api/logout','POST',{});showLogin();}));
-  $('#refreshBtn').addEventListener('click',()=>useBusy(async()=>{await load();toast('最新情報に更新しました。');}));
+  $('#refreshBtn').addEventListener('click',()=>useBusy(async()=>{await load();if(['automation','engagement'].includes(app.page))await loadAutomation();toast('最新情報に更新しました。');}));
   $('#statusFilter').addEventListener('change',renderPosts);
   document.querySelectorAll('[data-destination]').forEach(btn=>btn.addEventListener('click',()=>{const base=app.state?.site_url||'https://ti-automation-studio.utiltoools.workers.dev/';$('#postDestination').value=new URL(btn.dataset.destination,base).toString();preview();}));
   $('#exportBtn').addEventListener('click',()=>{window.location.href='/api/export';});
@@ -156,4 +156,72 @@ function listeners(){
   $('#refreshTokenBtn').addEventListener('click',()=>useBusy(async()=>{const r=await api('/api/token/refresh','POST',{});toast(r.ok?'認証情報を更新しました。':(r.error||'更新できませんでした。'),!r.ok);await load();}));
   $('#disconnectBtn').addEventListener('click',()=>{const confirmText=prompt('本当にThreadsとの接続を解除する場合は「接続解除」と入力してください。');if(confirmText!=='接続解除')return;useBusy(async()=>{await api('/api/connection/disconnect','POST',{confirm:'接続解除'});toast('接続を解除しました。');await load();});});
 }
-listeners();clearEditor();updateClock();setInterval(updateClock,60000);init();
+
+const replySource={reply:'自分の投稿への返信',mention:'メンション',search:'関連投稿'};
+const replyStatus={new:'未対応',ready:'返信案あり',sent:'返信済み',skipped:'見送り',sending:'送信中',needs_check:'要確認'};
+let autoData=null;
+async function loadAutomation(){
+  autoData=await api('/api/automation');renderAutomation();renderEngagement();
+}
+function renderAutomation(){
+  if(!autoData)return;
+  const {config,days,report,ai,day}=autoData;
+  $('#autoEnabled').value=String(config.enabled);$('#autoMode').value=config.mode;$('#autoEngagement').value=String(config.engagement);
+  $('#automationAi').textContent=ai?'文章作成機能：接続済み':'文章作成機能：未接続（当日原稿のみ利用可能）';
+  $('#generateDailyBtn').textContent=day+' の4件を作成';
+  $('#dailyRuns').innerHTML=days.length?days.map(d=>{
+    const posts=(d.ids||[]).map(x=>({slot:x.slot,p:app.posts.find(p=>p.id===x.id)}));
+    const hasDraft=posts.some(x=>x.p?.status==='draft'&&Date.parse(d.day+'T'+x.slot+':00+09:00')>Date.now()+60000);
+    return '<article class="daily-block"><div class="panel-head"><h3>'+safe(d.day)+'</h3><span class="pill">'+safe(({done:'作成済み',running:'作成中',failed:'作成失敗'})[d.state]||d.state)+'</span></div>'+
+    (d.error?'<p class="form-error">'+safe(d.error)+'</p>':'')+
+    (d.summary?'<p class="notice subdued">'+safe(d.summary)+'</p>':'')+
+    (d.source?'<p class="muted small">作成元：'+safe(d.source)+'</p>':'')+
+    posts.map(x=>'<div class="daily-item"><div><b>'+safe(x.slot)+'</b><small>'+safe(x.p?stateNames[x.p.status]:'削除済み／一覧外')+'</small></div><div>'+safe(x.p?.raw_text||'')+'</div>'+(x.p&&['draft','scheduled','failed'].includes(x.p.status)?'<button type="button" class="btn subtle sm" data-action="edit" data-id="'+safe(x.p.id)+'">編集</button>':'')+'</div>').join('')+
+    (hasDraft?'<button type="button" class="btn primary" data-approve-day="'+safe(d.day)+'">確認済みの原稿を予約する</button>':'')+'</article>';
+  }).join(''):'<div class="empty">原稿はまだありません。上のボタンから4件を作成できます。</div>';
+  $('#automationReport').innerHTML='<p class="muted">'+safe(report.note)+'</p><div class="kpis">'+kpi('比較できる投稿',fmt(report.n),'公開から24時間以上')+kpi('表示数の中央値',report.median_views??'—','14日間の取得済み投稿')+kpi('合計返信数',fmt(report.replies),'同じ対象投稿')+'</div>'+
+  (report.categories.length?'<h3>投稿の種類別</h3><div class="auto-table"><table><thead><tr><th>種類</th><th>件数</th><th>表示中央値</th><th>返信数</th><th>いいね</th></tr></thead><tbody>'+report.categories.map(x=>'<tr><td>'+safe(x.category)+'</td><td>'+fmt(x.n)+'</td><td>'+fmt(x.median_views)+'</td><td>'+fmt(x.replies)+'</td><td>'+fmt(x.likes)+'</td></tr>').join('')+'</tbody></table></div>':'')+
+  (report.times.length?'<h3>投稿時間別（日本時間）</h3><div class="auto-table"><table><thead><tr><th>公開時刻</th><th>件数</th><th>表示中央値</th></tr></thead><tbody>'+report.times.map(x=>'<tr><td>'+safe(x.hour)+':00台</td><td>'+fmt(x.n)+'</td><td>'+fmt(x.median_views)+'</td></tr>').join('')+'</tbody></table></div>':'')+
+  (report.top.length?'<h3>返信や表示が多かった投稿</h3>'+report.top.map(x=>'<div class="mini-item"><div class="mini-text">'+safe(x.text)+'</div><span class="muted small">表示 '+fmt(x.views)+' / 返信 '+fmt(x.replies)+' / いいね '+fmt(x.likes)+'</span></div>').join(''):'');
+}
+function renderEngagement(){
+  if(!autoData)return;
+  const log=autoData.log;
+  $('#engagementLog').innerHTML=log?'<b>最終取得：'+safe(jstDate(log.at))+'</b><p>新規 '+fmt(log.added)+'件・返信案 '+fmt(log.drafted)+'件</p>'+Object.entries(log.errors||{}).map(([k,v])=>'<p class="form-error">'+safe(k+'：'+v)+'</p>').join(''):'まだ自動取得していません。追加権限で再接続後、候補を取得してください。';
+  const filter=$('#replyFilter').value;
+  const rows=autoData.replies.filter(x=>filter==='all'||(filter==='pending'?['new','ready'].includes(x.status):x.status===filter));
+  $('#replyList').innerHTML=rows.length?rows.map(x=>{
+    const pending=['new','ready'].includes(x.status);
+    return '<article class="post-card"><div class="post-card-head"><span class="pill">'+safe(replySource[x.source]||x.source)+'</span><span>'+safe(replyStatus[x.status]||x.status)+'</span><b>@'+safe(x.author)+'</b><span>'+safe(jstDate(x.posted_at))+'</span></div>'+
+    (x.context?'<p class="muted small">元の投稿：'+safe(x.context)+'</p>':'')+
+    '<div class="post-card-body">'+safe(x.body)+'</div>'+
+    (x.permalink?'<p><a href="'+safe(x.permalink)+'" target="_blank" rel="noopener noreferrer">Threadsで元の投稿と返信を確認 ↗</a></p>':'')+
+    (x.error?'<p class="form-error">'+safe(x.error)+'</p>':'')+
+    (pending?'<label for="reply-'+safe(x.id)+'">返信する文章</label><textarea id="reply-'+safe(x.id)+'" rows="4" maxlength="500" placeholder="相手に合った返信を書いてください。">'+safe(x.draft)+'</textarea><div class="post-buttons"><button class="btn subtle" data-reply="save" data-reply-id="'+safe(x.id)+'">下書き保存</button><button class="btn primary" data-reply="send" data-reply-id="'+safe(x.id)+'">この内容で返信</button><button class="btn danger-link" data-reply="skip" data-reply-id="'+safe(x.id)+'">見送り</button></div>':(x.draft?'<p class="notice subdued">'+safe(x.draft)+'</p>':''))+'</article>';
+  }).join(''):'<div class="empty">該当する候補はありません。</div>';
+}
+function automationListeners(){
+  $('#saveAutoSettings').addEventListener('click',()=>useBusy(async()=>{
+    const config={enabled:$('#autoEnabled').value==='true',mode:$('#autoMode').value,engagement:$('#autoEngagement').value==='true'};
+    if(config.enabled&&config.mode==='scheduled'&&autoData?.config.mode!=='scheduled'&&!confirm('毎日作成された4件を確認なしで予約・公開する設定です。原稿の内容は自動作成なので、最初は下書きで確認することをおすすめします。変更しますか？'))return;
+    await api('/api/automation/settings','POST',config);await loadAutomation();toast('自動運用設定を保存しました。');
+  }));
+  $('#generateDailyBtn').addEventListener('click',()=>useBusy(async()=>{
+    if(autoData?.config.enabled&&autoData?.config.mode==='scheduled'&&!confirm('4件を作成し、そのまま予約します。よろしいですか？'))return;
+    const r=await api('/api/automation/generate','POST',{});await load();await loadAutomation();toast(r.skipped?r.message:'4件の原稿を'+(r.status==='scheduled'?'予約':'下書き保存')+'しました。');
+  }));
+  $('#syncEngagementBtn').addEventListener('click',()=>useBusy(async()=>{
+    const r=await api('/api/automation/engagement','POST',{});await loadAutomation();toast(r.skipped?r.message:'候補 '+fmt(r.added)+'件・返信案 '+fmt(r.drafted)+'件'+(Object.keys(r.errors||{}).length?'（取得エラーは画面で確認）':''));
+  }));
+  $('#replyFilter').addEventListener('change',renderEngagement);
+  document.addEventListener('click',e=>{
+    const approval=e.target.closest('[data-approve-day]');
+    if(approval){if(!confirm('この日の未予約の下書きを、予定時刻に公開するよう予約しますか？'))return;useBusy(async()=>{const r=await api('/api/automation/approve','POST',{day:approval.dataset.approveDay});await load();await loadAutomation();toast(r.count+'件を予約しました。');});return;}
+    const button=e.target.closest('[data-reply]');if(!button)return;
+    const id=button.dataset.replyId,action=button.dataset.reply,text=$('#reply-'+id)?.value||'';
+    if(action==='send'&&!confirm('相手の投稿と返信欄を確認しましたか？ この文章をThreadsへ公開します。'))return;
+    useBusy(async()=>{const r=await api('/api/automation/replies/'+id+'/'+action,'POST',{text});await loadAutomation();toast(r.ok?(action==='send'?'返信しました。':action==='skip'?'見送りました。':'下書きを保存しました。'):r.error,!r.ok);});
+  });
+}
+
+listeners();automationListeners();clearEditor();updateClock();setInterval(updateClock,60000);init();
