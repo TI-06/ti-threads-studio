@@ -23,3 +23,6 @@ crons = ["*/5 * * * *"]
 [vars]
 SITE_URL = "https://ti-automation-studio.utiltoools.workers.dev/"
 THREADS_REDIRECT_URI = "https://ti-threads-studio.utiltoools.workers.dev/auth/callback"
+
+[ai]
+binding = "AI"
