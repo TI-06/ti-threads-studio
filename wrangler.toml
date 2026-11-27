@@ -14,7 +14,7 @@ run_worker_first = ["/api/*", "/auth/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "ti-threads-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "71fbf66c-7748-4a65-8407-cfe39ee6ae10"
 migrations_dir = "migrations"
 
 [triggers]
