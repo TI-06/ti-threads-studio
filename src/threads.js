@@ -94,5 +94,12 @@ export async function publishContainer(containerId,auth) {
 }
 export async function pullInsights(postId,auth) {
   const data=await metaApi(`/${encodeURIComponent(postId)}/insights`,{metric:'views,likes,replies,reposts,quotes,shares'},auth.accessToken);
-  return metricsFromInsights(data);
+  const m=metricsFromInsights(data);
+  const observed={};
+  for(const entry of data?.data||[]){
+    if(!['likes','replies','reposts','quotes'].includes(entry.name))continue;
+    const v=entry.total_value?.value??entry.values?.[0]?.value;
+    if(typeof v==='number'&&Number.isSafeInteger(v)&&v>=0)observed[entry.name]=v;
+  }
+  return {...m,observed};
 }
