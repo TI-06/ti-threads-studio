@@ -1,3 +1,4 @@
+import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
 import {issueSession,verifySession,cookieValue,safeEqual,hashClient,sameOrigin,securityHeaders} from './security.js';
 import {exchangeCode,saveConnection,readConnection,getAuth,refreshConnection,createContainer,publishContainer,pullInsights} from './threads.js';
@@ -51,7 +52,10 @@ async function beginOAuth(req,env) {
   const url=new URL('https://threads.net/oauth/authorize');
   url.searchParams.set('client_id',env.THREADS_APP_ID);
   url.searchParams.set('redirect_uri',redirectUri(req,env));
-  url.searchParams.set('scope','threads_basic,threads_content_publish,threads_manage_insights');
+  const mode=new URL(req.url).searchParams.get('mode');
+  const base='threads_basic,threads_content_publish,threads_manage_insights';
+  const extra=mode==='engagement'?',threads_read_replies,threads_manage_replies,threads_keyword_search,threads_manage_mentions':mode==='replies'?',threads_read_replies,threads_manage_replies':'';
+  url.searchParams.set('scope',base+extra);
   url.searchParams.set('response_type','code');
   url.searchParams.set('state',state);
   return Response.redirect(url.toString(),302);
@@ -177,8 +181,8 @@ async function runDue(env) {
 }
 async function runInsights(env,max=8) {
   const auth=await getAuth(env);
-  const data=await env.DB.prepare("SELECT id,remote_id FROM posts WHERE status='published' AND remote_id IS NOT NULL AND (insights_at IS NULL OR insights_at<?) ORDER BY COALESCE(insights_at,0) ASC LIMIT ?")
-    .bind(Date.now()-6*3600_000,max).all();
+  const data=await env.DB.prepare("SELECT id,remote_id FROM posts WHERE status='published' AND remote_id IS NOT NULL AND published_at>=? AND (insights_at IS NULL OR insights_at<?) ORDER BY COALESCE(insights_at,0) ASC LIMIT ?")
+    .bind(Date.now()-14*86400_000,Date.now()-6*3600_000,max).all();
   let success=0,failed=0;
   for(const p of data.results||[]) {
     try {
@@ -225,6 +229,13 @@ async function route(req,env) {
     for(const item of items)saved.push(await newPost(env,item));
     return json({count:saved.length,ids:saved.map(x=>x.id)},201);
   }
+  if(path==='/api/automation' && req.method==='GET')return json(await automationState(env));
+  if(path==='/api/automation/settings' && req.method==='POST')return json(await saveAutomationSettings(env,await parseBody(req)));
+  if(path==='/api/automation/generate' && req.method==='POST')return json(await generateDaily(env,targetDay(),true));
+  if(path==='/api/automation/approve' && req.method==='POST')return json(await approveDay(env,(await parseBody(req)).day));
+  if(path==='/api/automation/engagement' && req.method==='POST')return json(await syncEngagement(env,Date.now(),true));
+  const replyMatch=path.match(/^\/api\/automation\/replies\/(\d{5,30})\/(save|send|skip)$/);
+  if(replyMatch && req.method==='POST')return json(await replyAction(env,replyMatch[1],replyMatch[2],(await parseBody(req)).text));
   if(path==='/api/export' && req.method==='GET')return exportPosts(env);
   if(path==='/api/insights/refresh' && req.method==='POST')return json(await runInsights(env,15));
   if(path==='/api/token/refresh' && req.method==='POST')return json(await refreshConnection(env,true));
@@ -265,10 +276,14 @@ export default {
   async scheduled(controller,env,ctx) {
     try {
       if(!env.DB)return;
-      await refreshConnection(env,false);
-      await runDue(env);
       const at=new Date(controller.scheduledTime||Date.now());
-      if(at.getUTCHours()%6===0 && at.getUTCMinutes()===0) await runInsights(env,8);
+      try {await refreshConnection(env,false);}catch(e){console.warn('認証更新:',cleanError(e));}
+      try {await runDue(env);}catch(e){console.warn('予約投稿:',cleanError(e));}
+      if(at.getUTCMinutes()===0){try{await runInsights(env,5);}catch(e){console.warn('反応取得:',cleanError(e));}}
+      // Keep periodic generation and reply sync independent of a failed Meta connection.
+      if((at.getUTCHours()+9)%24===6 || at.getUTCMinutes()===10){
+        try{await automationTick(env,at.getTime());}catch(e){console.warn('自動運用:',cleanError(e));}
+      }
     } catch(e) {console.warn('定期処理でエラー（秘密情報なし）:',cleanError(e));}
   }
 };
