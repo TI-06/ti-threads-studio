@@ -110,6 +110,7 @@ export async function generateDaily(env,day=targetDay(),retry=false,now=Date.now
      return env.DB.prepare("INSERT INTO posts(id,body,raw_text,category,destination_url,status,scheduled_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,composePost(p.text,url,id),p.text,p.category,url,status,status==='scheduled'?slotAt(day,ids[i].slot):null,now,now);
    });
    statements.push(env.DB.prepare("UPDATE studio_daily SET state='done',finished=?,ids=?,summary=?,source=?,error='' WHERE day=? AND state='running'").bind(Date.now(),JSON.stringify(ids),summary,source,day));
+   statements.push(env.DB.prepare("INSERT INTO studio_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind('daily-report:'+day,JSON.stringify(report)));
    await env.DB.batch(statements);
    return {ok:true,day,count:4,status,source,summary};
  }catch(e){const error=cleanError(e);await env.DB.prepare("UPDATE studio_daily SET state='failed',finished=?,error=? WHERE day=? AND state='running'").bind(Date.now(),error,day).run();throw new Error(error);}
@@ -139,8 +140,8 @@ async function engagementLog(env,value){
 export async function syncEngagement(env,now=Date.now(),manual=false){
  await ensureAutomation(env);
  const auth=await getAuth(env),account=auth.userId,connection=await readConnection(env),own=connection.username;
- const hour=jstHour(now),key='engagement:'+account+':'+jstDay(now)+':'+hour;
- if(!await claimTask(env,key,now))return {skipped:true,message:'この時間帯の取得は実施済みです。'};
+ const hour=jstHour(now),key=manual?'engagement-manual:'+account+':'+Math.floor(now/(5*60000)):'engagement:'+account+':'+jstDay(now)+':'+hour;
+ if(!await claimTask(env,key,now))return {skipped:true,message:manual?'5分以内に取得済みです。':'この時間帯の取得は実施済みです。'};
  let added=0,drafted=0;const errors={};
  await env.DB.prepare("UPDATE studio_replies SET status='needs_check',error='処理が中断しました。Threads画面で結果を確認してください。' WHERE account=? AND status='sending' AND updated<?").bind(account,now-15*60000).run();
  const grab=async(label,fn)=>{try{return await fn();}catch(e){errors[label]=cleanError(e);return null;}};
@@ -212,8 +213,9 @@ export async function replyAction(env,id,action,text,now=Date.now()){
 }
 export async function automationState(env){
  await ensureAutomation(env);const conn=await readConnection(env),account=conn?.user_id||'';
- const [config,days,rows,replies,log]=await Promise.all([settings(env),env.DB.prepare("SELECT * FROM studio_daily ORDER BY day DESC LIMIT 7").all(),recentPosts(env),env.DB.prepare("SELECT * FROM studio_replies WHERE account=? ORDER BY CASE status WHEN 'ready' THEN 0 WHEN 'new' THEN 1 WHEN 'needs_check' THEN 2 ELSE 3 END, CASE source WHEN 'reply' THEN 0 WHEN 'mention' THEN 1 ELSE 2 END, posted_at DESC LIMIT 100").bind(account).all(),env.DB.prepare("SELECT value FROM studio_settings WHERE key='engagement_log'").first()]);
- return {config,days:(days.results||[]).map(x=>({...x,ids:JSON.parse(x.ids)})),report:reportFromPosts(rows),replies:replies.results||[],log:log?JSON.parse(log.value):null,ai:!!env.AI,day:targetDay()};
+ const [config,days,rows,replies,log,reports]=await Promise.all([settings(env),env.DB.prepare("SELECT * FROM studio_daily ORDER BY day DESC LIMIT 7").all(),recentPosts(env),env.DB.prepare("SELECT * FROM studio_replies WHERE account=? ORDER BY CASE status WHEN 'ready' THEN 0 WHEN 'new' THEN 1 WHEN 'needs_check' THEN 2 ELSE 3 END, CASE source WHEN 'reply' THEN 0 WHEN 'mention' THEN 1 ELSE 2 END, posted_at DESC LIMIT 100").bind(account).all(),env.DB.prepare("SELECT value FROM studio_settings WHERE key='engagement_log'").first(),env.DB.prepare("SELECT key,value FROM studio_settings WHERE key LIKE 'daily-report:%' ORDER BY key DESC LIMIT 7").all()]);
+ const snapshots=Object.fromEntries((reports.results||[]).map(r=>[r.key.slice(13),JSON.parse(r.value)]));
+ return {config,days:(days.results||[]).map(x=>({...x,ids:JSON.parse(x.ids),snapshot:snapshots[x.day]||null})),report:reportFromPosts(rows),replies:replies.results||[],log:log?JSON.parse(log.value):null,ai:!!env.AI,day:targetDay()};
 }
 export async function automationTick(env,now=Date.now()){
  await ensureAutomation(env);const config=await settings(env);const hour=jstHour(now),minute=new Date(now).getUTCMinutes();
