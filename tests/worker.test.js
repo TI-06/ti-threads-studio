@@ -8,7 +8,8 @@ const origin='https://ti-threads-studio.example.workers.dev';
 function setup(){
   const sqlite=new DatabaseSync(':memory:');
   sqlite.exec(readFileSync(new URL('../migrations/0001_init.sql',import.meta.url),'utf8'));
-  const DB={prepare(sql){const statement=sqlite.prepare(sql);let binds=[];return {bind(...args){binds=args;return this;},async first(){return statement.get(...binds)||null;},async all(){return {results:statement.all(...binds)};},async run(){return {meta:{changes:statement.run(...binds).changes}};}};}};
+  const DB={prepare(sql){let binds=[];return {bind(...args){binds=args;return this;},async first(){return sqlite.prepare(sql).get(...binds)||null;},async all(){return {results:sqlite.prepare(sql).all(...binds)};},async run(){return {meta:{changes:sqlite.prepare(sql).run(...binds).changes}};}};}};
+  DB.batch=async statements=>{sqlite.exec('BEGIN');try{const results=[];for(const st of statements)results.push(await st.run());sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}};
   const env={DB,ADMIN_PASSWORD:'test-password-4321',SESSION_SECRET:'test-session-secret-not-for-real-use',TOKEN_ENCRYPTION_SECRET:'test-encryption-secret-not-for-real-use',THREADS_APP_ID:'test-app-id',THREADS_APP_SECRET:'test-app-secret',SITE_URL:'https://ti-automation-studio.utiltoools.workers.dev/',ASSETS:{fetch:async()=>new Response('static')}};
   return {env,sqlite};
 }
@@ -74,6 +75,7 @@ test('OAuth接続、暗号化、下書き、予約、公開、分析',async()=>{
     assert.equal(mock.history.filter(x=>x.path.endsWith('/threads_publish')).length,1);
     const refresh=await run(env,'/api/insights/refresh','POST',{},session);
     assert.equal(refresh.data.success,1);
+    assert.deepEqual(JSON.parse(sqlite.prepare("SELECT public_metrics FROM studio_observations WHERE post_id=?").get(id).public_metrics),{likes:12,replies:2});
     const state=await run(env,'/api/state','GET',undefined,session);
     assert.equal(state.data.counts.published,1);
     const got=sqlite.prepare('SELECT views,replies,status FROM posts WHERE id=?').get(id);
