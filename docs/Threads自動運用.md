@@ -9,7 +9,7 @@
 追加テーブルは初回アクセスか定期処理にCREATE TABLE IF NOT EXISTSで作成する。既存D1のposts、接続、投稿履歴を削除・変更しない。手動マイグレーション不要。
 
 ## 時間（日本時間）
-- 00時前後: 既存の「ブログ・SNS・アフィリエイト」自動タスクの先頭処理で調査・当日分の4原稿候補をGitHubのsrc/daily-editorial.jsonに反映。タスクが6時以降に遅れた場合は翌日分。新規タスクは5件の契約上限で作成できなかったため、既存調査を維持したまま追加。タスクは投稿や返信を直接送らない。
+- 00時: ChatGPTの編集用自動タスクで調査・当日分の4原稿候補をGitHubのsrc/daily-editorial.jsonに反映。タスクが遅れた場合は翌日分。タスクは投稿や返信を直接送らない。
 - 06時: 当日の原稿を作成。Workers AIは取得済みの過去14日間の反応と直近原稿・編集案を参照する。同日4件を重複作成しない。
 - 07:40 / 12:10 / 18:40 / 21:10: 予約した投稿を公開（5分ごとに確認）。
 - 毎時00分: 最近14日間の投稿反応を5件ずつ更新。
@@ -31,3 +31,10 @@
 - 公式: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - Meta API: https://www.postman.com/meta/threads/overview https://developers.facebook.com/docs/threads/
 - 実Metaトークンや本番AIは模擬テストでは確認できない。権限、モデル出力、Cloudflareの運用状況は初回実行で確認。
+
+## 自アカウントの実運用ナレッジ
+- 23:20〜23:55（JST）に D1 の公開済み投稿と取得済み反応を集計し、TI-06/ti-docs の `knowledge/01-blog-sns-growth/threads-viral/operations/daily/YYYY-MM/YYYY-MM-DD.md` と `latest.md` を更新。失敗時は同日の後続Cronで再試行。
+- GitHubの公開リポジトリなので、いいね・返信・再投稿・引用の集計と、作成時の型・件数のみ。個人情報、本文、ID、非公開の表示数・シェア・リンク流入・問い合わせは送信しない。直近24時間以内に全4指標を取得した公開24時間以上の投稿のみ比較。欠測はゼロにしない。既存投稿の型は未分類。
+- Cloudflare WorkersのSecretsに `KNOWLEDGE_GITHUB_TOKEN` を登録するまで同期しない。GitHubの fine-grained PAT を作成し、対象を TI-06/ti-docs のみに限定し、Contents の Read and write を付与。GitHubにトークンを書かない。
+- 管理画面「自動運用」→「運用結果のナレッジ保存」で設定・同期結果を確認。「今すぐ同期」からも実行可能（日中の手動同期後も23:20以降に最終集計を更新。同じ時間帯での成功後は重複しない）。
+- 次の原稿作成タスクは上記実測の最新ログを参照する。少数の反応や単純な集計を過大評価しない。
