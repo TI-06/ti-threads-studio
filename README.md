@@ -131,3 +131,8 @@ Node.js標準テストで、ログイン、認証・暗号化、投稿準備、�
 **Cloudflare Workers FreeとD1 Freeを選んでいる間は、無料枠超過時に処理が失敗し、勝手に有料枠へ切り替わる作りにはしていません。** ただし、アカウント自体が有料プランであったり、他サービスの有料契約がある場合は、その契約の請求条件が優先されます。Cloudflareの制限やMetaのAPI仕様は変わることがあります。
 
 この管理画面は公開Webサイトとは別のWorkerです。既存の `TI-06/ti-automation-studio` のコードには一切変更を加えていません。
+
+## Cloudflare・GitHub自動デプロイ
+
+GitHubにソースを登録し、Cloudflare Workers側で初回セットアップする場合は、[Cloudflare初回設定（GitHub自動反映）](docs/Cloudflare導入_初回設定.md)を参照してください。
+
