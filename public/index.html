@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light">
+  <title>Threads運用管理 | TI AUTOMATION STUDIO</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<section id="loginScreen" class="login-screen hidden">
+  <div class="login-art"><span class="brand-glyph">TI<span>.</span></span><p>TI AUTOMATION STUDIO</p><div class="login-tagline">日々の実務を、<br>確かな発信に。</div><p class="login-note">投稿の準備から振り返りまでを、ひとつの画面で。</p></div>
+  <div class="login-panel"><div class="login-inner"><p class="eyebrow">PRIVATE WORKSPACE</p><h1>運用管理にログイン</h1><p class="muted">管理者パスワードを入力してください。</p>
+    <form id="loginForm"><label for="loginPassword">パスワード</label><input id="loginPassword" type="password" autocomplete="current-password" required autofocus>
+      <button class="btn primary full" type="submit">ログイン</button></form><div id="loginError" class="form-error" role="alert"></div><p class="muted small">この画面は検索エンジンには掲載しません。</p></div></div>
+</section>
+<div id="app" class="shell hidden">
+  <aside class="sidebar">
+    <div class="logo"><div class="logo-icon">TI<span>.</span></div><div><strong>THREADS STUDIO</strong><small>TI AUTOMATION STUDIO</small></div></div>
+    <div class="side-label">運用メニュー</div>
+    <nav aria-label="メインメニュー">
+      <button type="button" class="nav-btn active" data-page="home"><span class="nav-ico">▦</span> ダッシュボード</button>
+      <button type="button" class="nav-btn" data-page="posts"><span class="nav-ico">☰</span> 投稿一覧</button>
+      <button type="button" class="nav-btn" data-page="editor"><span class="nav-ico">＋</span> 投稿を作成</button>
+      <button type="button" class="nav-btn" data-page="bulk"><span class="nav-ico">▤</span> 一括登録</button>
+      <button type="button" class="nav-btn" data-page="analysis"><span class="nav-ico">◷</span> 投稿分析</button>
+      <button type="button" class="nav-btn" data-page="settings"><span class="nav-ico">⚙</span> 設定</button>
+    </nav>
+    <div class="sidebar-bottom"><div class="status-line"><span class="led" id="sideLed"></span><span id="sideStatus">接続状況を確認中</span></div><div class="side-bottom-actions"><a id="siteLink" href="https://ti-automation-studio.utiltoools.workers.dev/" target="_blank" rel="noreferrer">サイトを開く ↗</a><button type="button" id="logoutBtn">ログアウト</button></div></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><button class="mobile-menu" type="button" id="menuBtn" aria-label="メニュー">☰</button><div class="bread">TI AUTOMATION STUDIO <span>/</span> <strong id="breadCurrent">ダッシュボード</strong></div><div class="top-actions"><span id="clockJst" class="local-time"></span><button id="refreshBtn" type="button" class="btn subtle">↻ 再読込</button></div></header>
+    <main class="content">
+      <section id="homePage" class="page active">
+        <div class="page-heading"><div><p class="eyebrow">OVERVIEW</p><h1>ダッシュボード</h1><p>今日の投稿とアカウントの状況を確認します。</p></div><button class="btn primary" type="button" data-goto="editor">＋ 新しい投稿</button></div>
+        <div id="statusBanner" class="notice"></div>
+        <div class="kpis" id="kpiCards"></div>
+        <div class="two-col"><section class="panel"><div class="panel-head"><h2>次の予約投稿</h2><button class="text-action" data-goto="posts">すべて見る →</button></div><div id="upcomingPosts" class="mini-list"></div></section>
+          <section class="panel"><div class="panel-head"><h2>運用の目安</h2><span class="pill">最初の90日</span></div><div class="guide-row"><span class="guide-num">01</span><div><b>週5投稿</b><small>実体験3・便利技1・サイト紹介1を目安に</small></div></div><div class="guide-row"><span class="guide-num">02</span><div><b>毎日10分の交流</b><small>投稿への返信は公式アプリから行う</small></div></div><div class="guide-row"><span class="guide-num">03</span><div><b>週1回振り返る</b><small>表示数より、サイト訪問・相談への貢献を重視</small></div></div></section></div>
+      </section>
+      <section id="postsPage" class="page"><div class="page-heading"><div><p class="eyebrow">LIBRARY</p><h1>投稿一覧</h1><p>下書き・予約・公開済みをまとめて管理します。</p></div><button class="btn primary" data-goto="editor">＋ 投稿を作成</button></div><div class="panel"><div class="panel-head filters"><h2>すべての投稿</h2><div class="filter-controls"><select id="statusFilter" aria-label="状態で絞り込み"><option value="">すべて</option><option value="draft">下書き</option><option value="scheduled">予約済み</option><option value="publishing">投稿処理中</option><option value="published">投稿済み</option><option value="failed">準備エラー</option><option value="needs_check">公開確認が必要</option></select><button type="button" class="btn subtle" id="exportBtn">CSV出力</button></div></div><div id="postsList" class="post-list"></div></div></section>
+      <section id="editorPage" class="page"><div class="page-heading"><div><p class="eyebrow">COMPOSER</p><h1 id="editorTitle">投稿を作成</h1><p>公開前に内容を確認して、下書きまたは予約で保存します。</p></div><button type="button" class="btn subtle" id="editorReset">新規作成に戻る</button></div><div class="compose-grid"><form id="postForm" class="panel editor-panel">
+            <label for="postCategory">投稿の種類</label><select id="postCategory"><option>業務あるある</option><option>改善事例</option><option>便利技</option><option>無料ツール</option><option>開発相談</option><option>その他</option></select>
+            <div class="field-header"><label for="postText">投稿文</label><span id="charCounter" class="counter">0 / 500文字</span></div><textarea id="postText" rows="10" placeholder="例：Excelの転記作業、月末だけ毎回忙しくなっていませんか？" required></textarea>
+            <label for="postTopic">話題のトピック（任意）</label><input id="postTopic" placeholder="例：業務効率化"><p class="help-text">話題は1件。投稿文に#を大量に付ける必要はありません。</p>
+            <label for="postDestination">サイトへのリンク（任意）</label><input id="postDestination" type="url" placeholder="https://..."><div class="quick-links"><button type="button" data-destination="/tools/excel-diff">Excel差分比較</button><button type="button" data-destination="/tools/data-cleaner">データ整理</button><button type="button" data-destination="/tools/dashboard-builder">集計ツール</button><button type="button" data-destination="/tools/automation-diagnosis">自動化診断</button><button type="button" data-destination="/">サイトトップ</button></div><p class="help-text">入力すると投稿文の末尾に計測用リンクを追加します。500文字の上限に含みます。</p>
+            <label for="postImage">画像URL（任意・HTTPS）</label><input id="postImage" type="url" placeholder="https://.../image.png"><label for="postAlt">画像の説明（任意）</label><input id="postAlt" placeholder="例：Excel作業の改善前後を示した図">
+            <div class="editor-actions"><button type="submit" class="btn primary" id="saveDraftBtn">下書きを保存</button><button type="button" class="btn subtle" id="scheduleSaveBtn">予約して保存</button></div><div class="schedule-inline"><label for="scheduledAt">予約日時（日本時間）</label><input id="scheduledAt" type="datetime-local"></div><div id="editorError" class="form-error" role="alert"></div></form>
+          <div class="preview-side"><div class="panel preview-panel"><div class="panel-head"><h2>投稿プレビュー</h2><span class="pill">Threads</span></div><div class="profile-line"><div class="avatar">TI</div><div><b>TI AUTOMATION STUDIO</b><small>プレビュー表示</small></div></div><div id="postPreview" class="post-preview-content">投稿文を入力するとここに表示されます。</div><div id="topicPreview" class="topic-preview hidden"></div><div id="imagePreviewBox" class="image-preview-box hidden"><img id="imagePreview" alt=""></div><div class="preview-actions">♡　♧　↻　✈</div></div><div class="hint-panel">投稿予約は5分ごとに確認します。数分程度のずれが生じる場合があります。予約時間は日本時間で入力してください。</div></div></div></section>
+      <section id="bulkPage" class="page"><div class="page-heading"><div><p class="eyebrow">BULK INPUT</p><h1>一括登録</h1><p>ChatGPTで作った投稿案をまとめて下書きに登録できます。</p></div></div><div class="panel bulk-panel"><label for="bulkCategory">登録する投稿の種類</label><select id="bulkCategory"><option>業務あるある</option><option>改善事例</option><option>便利技</option><option>無料ツール</option><option>開発相談</option><option>その他</option></select><label for="bulkText">投稿案を貼り付け</label><textarea id="bulkText" rows="15" placeholder="1件目の投稿文\n\n---\n\n2件目の投稿文"></textarea><div class="bulk-foot"><p>投稿と投稿の区切りに「---」だけの行を入れてください。最大30件。すべて下書きとして保存します。</p><button class="btn primary" id="bulkImportBtn" type="button">まとめて登録</button></div><div id="bulkError" class="form-error"></div></div><div class="panel secondary-panel"><h2>運用の最初の考え方</h2><p>実績・業務あるある・無料ツールを組み合わせ、反応を見ながら改善していくのがおすすめです。最初はすべて下書きに登録し、内容を確認してから予約してください。</p></div></section>
+      <section id="analysisPage" class="page"><div class="page-heading"><div><p class="eyebrow">INSIGHTS</p><h1>投稿分析</h1><p>公開済み投稿の反応を比較します。</p></div><button type="button" class="btn primary" id="insightsRefreshBtn">最新データを取得</button></div><div class="kpis" id="analysisKpis"></div><div class="panel"><div class="panel-head"><h2>反応の多い投稿</h2><span class="muted small">※Metaが取得を許可した数値のみ表示</span></div><div id="insightsList"></div></div><div class="notice subdued">「表示回数」と「サイト訪問数」は別です。サイト訪問・問い合わせはアクセス解析で確認してください。計測用リンクは投稿ごとに自動生成しています。</div></section>
+      <section id="settingsPage" class="page"><div class="page-heading"><div><p class="eyebrow">SETTINGS</p><h1>アカウント設定</h1><p>Threads接続と運用環境を確認できます。</p></div></div><div class="two-col"><div class="panel"><h2>Threadsの接続</h2><div id="connectionInfo" class="connection-info"></div><a href="/auth/start" class="btn primary" id="connectBtn">Metaアカウントと接続する</a><button type="button" class="btn subtle" id="refreshTokenBtn">認証を更新</button><button type="button" class="btn danger-link" id="disconnectBtn">接続を解除</button><p class="help-text">APIキーをこの画面やChatGPTに貼り付ける必要はありません。Metaの公式ログイン画面から接続します。</p></div><div class="panel"><h2>無料運用について</h2><div class="spec-line"><b>サーバー</b><span>Cloudflare Workers Free</span></div><div class="spec-line"><b>保存先</b><span>Cloudflare D1 Free</span></div><div class="spec-line"><b>自動投稿</b><span>5分間隔で予約確認</span></div><div class="spec-line"><b>接続先</b><span>Meta Threads公式API</span></div><div class="spec-line"><b>既存サイト</b><span>別のWorkerとして分離</span></div><p class="help-text">無料枠の上限を超えると処理が失敗する場合があります。自動で有料プランへ変更する機能はありません。</p></div></div></section>
+    </main>
+  </div>
+</div>
+<div id="toast" class="toast hidden" role="status"></div>
+</body>
+</html>
