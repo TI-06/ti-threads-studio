@@ -1,4 +1,5 @@
-import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay} from './automation.js';
+import {syncKnowledge,knowledgeStatus} from './knowledge.js';
+import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
 import {issueSession,verifySession,cookieValue,safeEqual,hashClient,sameOrigin,securityHeaders} from './security.js';
 import {exchangeCode,saveConnection,readConnection,getAuth,refreshConnection,createContainer,publishContainer,pullInsights} from './threads.js';
@@ -181,14 +182,17 @@ async function runDue(env) {
 }
 async function runInsights(env,max=8) {
   const auth=await getAuth(env);
+  await ensureAutomation(env);
   const data=await env.DB.prepare("SELECT id,remote_id FROM posts WHERE status='published' AND remote_id IS NOT NULL AND published_at>=? AND (insights_at IS NULL OR insights_at<?) ORDER BY COALESCE(insights_at,0) ASC LIMIT ?")
     .bind(Date.now()-14*86400_000,Date.now()-6*3600_000,max).all();
   let success=0,failed=0;
   for(const p of data.results||[]) {
     try {
       const m=await pullInsights(p.remote_id,auth);
-      await env.DB.prepare('UPDATE posts SET views=?,likes=?,replies=?,reposts=?,quotes=?,shares=?,insights_at=? WHERE id=?')
-        .bind(m.views,m.likes,m.replies,m.reposts,m.quotes,m.shares,Date.now(),p.id).run();
+      const observedAt=Date.now();
+      await env.DB.batch([env.DB.prepare('UPDATE posts SET views=?,likes=?,replies=?,reposts=?,quotes=?,shares=?,insights_at=? WHERE id=?')
+        .bind(m.views,m.likes,m.replies,m.reposts,m.quotes,m.shares,observedAt,p.id),
+        env.DB.prepare('INSERT INTO studio_observations(post_id,observed_at,public_metrics) VALUES(?,?,?) ON CONFLICT(post_id) DO UPDATE SET observed_at=excluded.observed_at,public_metrics=excluded.public_metrics').bind(p.id,observedAt,JSON.stringify(m.observed))]);
       success++;
     } catch { failed++; }
   }
@@ -229,7 +233,8 @@ async function route(req,env) {
     for(const item of items)saved.push(await newPost(env,item));
     return json({count:saved.length,ids:saved.map(x=>x.id)},201);
   }
-  if(path==='/api/automation' && req.method==='GET')return json(await automationState(env));
+  if(path==='/api/automation' && req.method==='GET')return json({...await automationState(env),knowledge:await knowledgeStatus(env)});
+  if(path==='/api/automation/knowledge-sync' && req.method==='POST')return json(await syncKnowledge(env));
   if(path==='/api/automation/settings' && req.method==='POST')return json(await saveAutomationSettings(env,await parseBody(req)));
   if(path==='/api/automation/generate' && req.method==='POST')return json(await generateDaily(env,targetDay(),true));
   if(path==='/api/automation/approve' && req.method==='POST')return json(await approveDay(env,(await parseBody(req)).day));
@@ -280,6 +285,7 @@ export default {
       try {await refreshConnection(env,false);}catch(e){console.warn('認証更新:',cleanError(e));}
       try {await runDue(env);}catch(e){console.warn('予約投稿:',cleanError(e));}
       if(at.getUTCMinutes()===0){try{await runInsights(env,5);}catch(e){console.warn('反応取得:',cleanError(e));}}
+      if((at.getUTCHours()+9)%24===23 && at.getUTCMinutes()>=20){try{await syncKnowledge(env,at.getTime());}catch{console.warn('ナレッジ同期に失敗');}}
       // Keep periodic generation and reply sync independent of a failed Meta connection.
       if((at.getUTCHours()+9)%24===6 || at.getUTCMinutes()===10){
         try{await automationTick(env,at.getTime());}catch(e){console.warn('自動運用:',cleanError(e));}
