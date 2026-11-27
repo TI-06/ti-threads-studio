@@ -128,3 +128,30 @@ test('アカウント未連携の即時投稿は状態を変更しない',async(
   assert.equal(persisted.status,'draft');
   assert.equal(persisted.scheduled_at,null);
 });
+
+
+test('OAuth診断はログイン後のみ表示し、認証開始とトークン交換で固定URLを使用',async()=>{
+  const {env}=setup();
+  env.THREADS_REDIRECT_URI='https://ti-threads-studio.utiltoools.workers.dev/auth/callback';
+  assert.equal((await run(env,'/api/oauth-config')).res.status,401);
+  const session=await login(env);
+  const config=await run(env,'/api/oauth-config','GET',undefined,session);
+  assert.equal(config.res.status,200);
+  assert.equal(config.data.redirect_uri,env.THREADS_REDIRECT_URI);
+  assert.equal(config.data.app_id_suffix,'p-id');
+  assert.equal(config.data.app_id_length,env.THREADS_APP_ID.length);
+  assert.equal('app_secret' in config.data,false);
+  const oauth=await worker.fetch(request('/auth/start','GET',undefined,session),env);
+  assert.equal(oauth.status,302);
+  const url=new URL(oauth.headers.get('Location'));
+  assert.equal(url.searchParams.get('redirect_uri'),env.THREADS_REDIRECT_URI);
+  assert.equal(url.searchParams.get('client_id'),env.THREADS_APP_ID);
+  const mock=installMetaMock();
+  try {
+    const callback=await worker.fetch(request('/auth/callback?state='+encodeURIComponent(url.searchParams.get('state'))+'&code=test-code','GET'),env);
+    assert.equal(callback.status,302);
+    const exchange=mock.history.find(x=>x.path==='/oauth/access_token');
+    assert.ok(exchange);
+    assert.equal(new URLSearchParams(exchange.opts.body).get('redirect_uri'),env.THREADS_REDIRECT_URI);
+  } finally {mock.restore();}
+});

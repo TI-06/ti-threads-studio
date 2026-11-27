@@ -44,13 +44,13 @@ async function authLogin(req,env) {
   return json({ok:true},200, {'Set-Cookie':sessionCookie(token,req)});
 }
 function getOrigin(req){return new URL(req.url).origin;}
-function redirectUri(req){return getOrigin(req)+'/auth/callback';}
+function redirectUri(req,env){return env.THREADS_REDIRECT_URI || getOrigin(req)+'/auth/callback';}
 async function beginOAuth(req,env) {
   const state=crypto.randomUUID()+'.'+crypto.randomUUID();
   await env.DB.prepare('INSERT INTO oauth_states(state,created_at) VALUES(?,?)').bind(state,Date.now()).run();
   const url=new URL('https://threads.net/oauth/authorize');
   url.searchParams.set('client_id',env.THREADS_APP_ID);
-  url.searchParams.set('redirect_uri',redirectUri(req));
+  url.searchParams.set('redirect_uri',redirectUri(req,env));
   url.searchParams.set('scope','threads_basic,threads_content_publish,threads_manage_insights');
   url.searchParams.set('response_type','code');
   url.searchParams.set('state',state);
@@ -64,7 +64,7 @@ async function oauthCallback(req,env) {
   if(!row || row.created_at<Date.now()-10*60_000 || !code) return error('認証が無効か期限切れです。設定画面からもう一度連携してください。',400);
   await env.DB.prepare('DELETE FROM oauth_states WHERE state=?').bind(state).run();
   try {
-    const profile=await exchangeCode(code,env,redirectUri(req));
+    const profile=await exchangeCode(code,env,redirectUri(req,env));
     if(!profile.userId || !profile.token) throw new Error('Threadsのアカウント情報を取得できませんでした。');
     await saveConnection(env,profile);
     return Response.redirect(getOrigin(req)+'/?connected=1',302);
@@ -207,6 +207,7 @@ async function route(req,env) {
   if(path==='/api/logout' && req.method==='POST')return json({ok:true},200,{'Set-Cookie':'ti_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure'});
   if(path==='/auth/start' && req.method==='GET')return beginOAuth(req,env);
   if(path==='/api/state' && req.method==='GET')return json(await getState(env));
+  if(path==='/api/oauth-config' && req.method==='GET') return json({redirect_uri:redirectUri(req,env),app_id_suffix:String(env.THREADS_APP_ID).slice(-4),app_id_length:String(env.THREADS_APP_ID).length});
   if(path==='/api/posts' && req.method==='GET') {
     const status=url.searchParams.get('status');
     const result=status&&['draft','scheduled','publishing','published','failed','needs_check'].includes(status)

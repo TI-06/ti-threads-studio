@@ -136,3 +136,5 @@ Node.js標準テストで、ログイン、認証・暗号化、投稿準備、�
 
 GitHubにソースを登録し、Cloudflare Workers側で初回セットアップする場合は、[Cloudflare初回設定（GitHub自動反映）](docs/Cloudflare導入_初回設定.md)を参照してください。
 
+
+Threads認証時に「URLはブロックされています（1349168）」と出る場合：[OAuth設定の確認手順](docs/OAuth_エラー1349168.md)
