@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 let DatabaseSync;try{({DatabaseSync}=await import('node:sqlite'));}catch{}
 const dbTest=DatabaseSync?test:test.skip;
 import {readFileSync} from 'node:fs';
-import {ensureAutomation,jstDay,targetDay,slotAt,reportFromPosts,validateDrafts,generateDaily,approveDay,automationState,saveAutomationSettings,replyAction,syncEngagement} from '../src/automation.js';
+import {ensureAutomation,jstDay,targetDay,slotAt,reportFromPosts,validateDrafts,generateDaily,approveDay,automationState,saveAutomationSettings,replyAction,syncEngagement,chooseSlots,TIME_OPTIONS,timeExperiments,activateExistingDaily,hasTextVariety} from '../src/automation.js';
 import {saveConnection} from '../src/threads.js';
 import worker from '../src/index.js';
 import {issueSession} from '../src/security.js';
 const fixed=Date.parse('2026-11-28T06:00:00+09:00');
 const actual=Date.now();
+const editorial=JSON.parse(readFileSync(new URL('../src/daily-editorial.json',import.meta.url),'utf8'));
 const examples=[
  {category:'業務あるある',text:'月末になると同じ表をいくつも開いて確認することがあります。まず見る列を決めておくと迷いにくいです。'},
- {category:'便利技',text:'Excelのフィルターで空欄だけ表示してみると、入力漏れを探す作業がずいぶん楽になります。'},
- {category:'改善事例',text:'請求書の入力画面は、承認済みの内容を誰が変更できるかも考えておくと運用で困りにくいです。'},
+ {category:'便利技',text:'Excelのフィルターで空欄だけ表示してみると、入力漏れを探す作業がずいぶん楽になります。\n\nたとえば担当者の列を絞り込み、空欄の行だけを確認します。入力済みの行を毎回確認する必要がなくなります。\n\n一度に複数の列を絞り込むと見落とすことがあるので、最後に条件を解除しましょう。'},
+ {category:'改善事例',text:'請求書の入力画面は、承認済みの内容を誰が変更できるかも考えておくと運用で困りにくいです。\n\nたとえば確認前の金額は担当者が直せるようにして、承認後は管理者が差し戻す形にします。\n\n入力欄を作るだけでなく、誰がいつ確認して変更できるかまで考えると、後から困りにくくなります。'},
  {category:'その他',text:'紙からパソコンに入力する仕事、どのタイミングが一番面倒でしょうか。作業ごとに違いますね。'}
 ];
 function fakeDb(){
@@ -44,21 +45,21 @@ test('原稿の重複・リンク・不適切な文体を拒否',()=>{
  assert.throws(()=>validateDrafts([{...examples[0],text:examples[0].text+' https://spam.example'},...examples.slice(1)]));
  assert.throws(()=>validateDrafts(examples.slice(0,3)));
 });
-dbTest('初期状態は下書き4件、再実行しても増えない',async()=>{
- const x=makeEnv(),env=x.bindings;const one=await generateDaily(env,'2026-11-28',false,fixed);assert.equal(one.status,'draft');
+dbTest('下書きモードも維持し、再実行しても増えない',async()=>{
+ const x=makeEnv(),env=x.bindings;await saveAutomationSettings(env,{enabled:true,mode:'draft'});const one=await generateDaily(env,'2026-11-28',false,fixed);assert.equal(one.status,'draft');
  const duplicate=await generateDaily(env,'2026-11-28',false,fixed+1000);
  assert.equal(duplicate.skipped,true);assert.equal(x.calls,1);
  assert.equal(x.db.prepare("SELECT count(*) n FROM posts WHERE status='draft'").get().n,4);
  const st=await automationState(env);assert.equal(st.days[0].ids.length,4);
  const approved=await approveDay(env,'2026-11-28',fixed);assert.equal(approved.count,4);
  const actualSlots=x.db.prepare("SELECT scheduled_at FROM posts ORDER BY scheduled_at").all().map(x=>x.scheduled_at);
- assert.deepEqual(actualSlots,['07:40','12:10','18:40','21:10'].map(t=>slotAt('2026-11-28',t)));
+ assert.deepEqual(actualSlots,chooseSlots('2026-11-28',null).map(t=>slotAt('2026-11-28',t)));
  assert.equal((await approveDay(env,'2026-11-28',fixed)).count,0);
 });
 dbTest('文章生成停止時に公開しない。AIエラーは当日分の原稿で代替',async()=>{
  const x=makeEnv();x.bindings.AI={run:async()=>{throw new Error('AI unavailable')}};
  await saveAutomationSettings(x.bindings,{enabled:false,mode:'scheduled',engagement:true});
- const r=await generateDaily(x.bindings,'2026-11-28',false,fixed);
+ const r=await generateDaily(x.bindings,editorial.date,false,slotAt(editorial.date,'06:00'));
  assert.equal(r.source,'ChatGPT原稿');assert.equal(r.status,'draft');
  assert.equal(x.db.prepare("SELECT COUNT(*) n FROM posts WHERE status='scheduled'").get().n,0);
 });
@@ -115,4 +116,43 @@ dbTest('ナレッジ同期は未設定なら通信せず、設定後は日中と
  assert.equal((await knowledgeStatus(env)).successDay,'2026-11-28');
  assert.match(writes[0].url,/daily\/2026-11\/2026-11-28.md$/);
  assert.doesNotMatch(JSON.stringify(writes),/mock-secret/);
+});
+
+
+test('候補時刻の検証：不正値は採用せず、日を変えると候補が変わる',()=>{
+ const one=chooseSlots('2026-11-28',null),two=chooseSlots('2026-11-29',null);
+ assert.notDeepEqual(one,two);assert.equal(one.length,4);
+ assert.deepEqual(chooseSlots('2026-11-29',{posts:[{time:'06:00'},{time:'12:45'},{time:'14:00'},{time:'21:15'}]}),[two[0],'12:45',two[2],'21:15']);
+ assert.equal(hasTextVariety(examples),true);assert.equal(hasTextVariety(examples.map(p=>({...p,text:'短い文章です。'}))),false);
+});
+dbTest('初期設定は予約4件、実際の日時をセットし後から停止できる',async()=>{
+ const x=makeEnv(),env=x.bindings;
+ const day=jstDay(Date.now()+86400000),now=Date.now();
+ const r=await generateDaily(env,day,false,now);assert.equal(r.status,'scheduled');assert.equal(r.slots.length,4);
+ assert.deepEqual(x.db.prepare("SELECT scheduled_at FROM posts ORDER BY scheduled_at").all().map(p=>p.scheduled_at),r.slots.map(t=>slotAt(day,t)));
+ assert.equal((await generateDaily(env,day,false,now)).skipped,true);
+ await saveAutomationSettings(env,{enabled:false,mode:'draft',engagement:false});
+ assert.equal((await automationState(env)).config.mode,'draft');
+ assert.equal((await automationState(env)).config.enabled,false);
+});
+dbTest('既存の今日の生成済み下書き4件は未来の時刻だけ予約し、他の下書きには触れない',async()=>{
+ const x=makeEnv(),env=x.bindings,day='2026-11-28',now=slotAt(day,'11:00');
+ await saveAutomationSettings(env,{enabled:true,mode:'draft'});
+ const r=await generateDaily(env,day,false,fixed);assert.equal(r.status,'draft');
+ x.db.prepare("INSERT INTO posts(id,body,raw_text,status,created_at,updated_at) VALUES('manual','manual','manual','draft',1,1)").run();
+ // Simulate the old saved draft mode before a deployment.
+ x.db.prepare("DELETE FROM studio_settings WHERE key='auto-reservation-v1'").run();
+ // Simulate fresh isolate with same database.
+ const migrated={...env,DB:{...env.DB}};
+ await activateExistingDaily(migrated,now);
+ const rows=x.db.prepare("SELECT scheduled_at FROM posts WHERE status='scheduled' ORDER BY scheduled_at").all();
+ assert.equal(rows.length,4);assert.ok(rows.every(p=>p.scheduled_at>now));assert.ok(rows.every((p,i)=>!i||p.scheduled_at-rows[i-1].scheduled_at>=2*3600000));
+ assert.equal(x.db.prepare("SELECT status FROM posts WHERE id='manual'").get().status,'draft');
+ await activateExistingDaily(migrated,now+60000);
+ assert.equal(x.db.prepare("SELECT COUNT(*) n FROM posts WHERE status='scheduled'").get().n,4);
+});
+test('予約時間の比較は欠測、遅延公開、未成熟観測を除外',()=>{
+ const now=Date.parse('2026-11-28T23:20:00+09:00'),start=slotAt('2026-11-26','07:15');
+ const p={scheduled_at:start,published_at:start+60000,observed_at:now,public_metrics:JSON.stringify({likes:2,replies:1,reposts:0,quotes:0})};
+ assert.deepEqual(timeExperiments([p,{...p,published_at:start+3600000},{...p,public_metrics:'{}'}],now),[{slot:'07:15',n:1,median:3}]);
 });
