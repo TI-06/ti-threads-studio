@@ -2,7 +2,7 @@ import {syncKnowledge,knowledgeStatus} from './knowledge.js';
 import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation,activateExistingDaily} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
 import {issueSession,verifySession,cookieValue,safeEqual,hashClient,sameOrigin,securityHeaders} from './security.js';
-import {exchangeCode,saveConnection,readConnection,getAuth,refreshConnection,createContainer,publishContainer,pullInsights} from './threads.js';
+import {exchangeCode,saveConnection,readConnection,getAuth,refreshConnection,createContainer,publishContainer,pullInsights,waitContainerReady,getContainerStatus} from './threads.js';
 
 const jsonHeaders={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...securityHeaders};
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...jsonHeaders,...extra}});
@@ -136,14 +136,19 @@ async function processPost(env,id) {
     .bind(now,now,id).run();
   if(!r.meta.changes) return {skipped:true};
   const post=await env.DB.prepare(`SELECT ${POST_FIELDS} FROM posts WHERE id=?`).bind(id).first();
-  let container;
+  let container,ready;
   try {
     container=await createContainer(post,auth);
     if(!container.id) throw new Error('投稿準備IDを取得できませんでした。');
     await env.DB.prepare('UPDATE posts SET container_id=?,updated_at=? WHERE id=? AND status=\'publishing\'').bind(container.id,Date.now(),id).run();
+    ready=await waitContainerReady(container.id,auth);
   } catch(e) {
     await env.DB.prepare("UPDATE posts SET status='failed',last_error=?,updated_at=? WHERE id=? AND status='publishing'").bind(cleanError(e),Date.now(),id).run();
     return {ok:false,phase:'prepare',error:cleanError(e)};
+  }
+  if(ready==='PUBLISHED'){
+    await env.DB.prepare("UPDATE posts SET status='needs_check',last_error=?,updated_at=? WHERE id=? AND status='publishing'").bind('Metaが公開済みと回答（投稿ID未取得）。重複防止のためThreadsで照合してください。',Date.now(),id).run();
+    return {ok:false,phase:'publish',needs_check:true,error:'Metaで公開済み。投稿IDの照合が必要です。'};
   }
   try {
     const result=await publishContainer(container.id,auth);
@@ -154,8 +159,10 @@ async function processPost(env,id) {
     return {ok:true,id:result.id};
   } catch(e) {
     // 公開時に通信が切れると実際には投稿済みの場合がある。絶対に自動再投稿しない。
+    let status='';try{status=(await getContainerStatus(container.id,auth)).status;}catch{}
+    const confirmation=status==='PUBLISHED'?'Metaでは公開済み（投稿ID未取得）。':status==='FINISHED'?'準備済みですが公開結果は未確定。':status?'Meta準備状態: '+status+'。':'';
     await env.DB.prepare("UPDATE posts SET status='needs_check',last_error=?,updated_at=? WHERE id=? AND status='publishing'")
-      .bind('重複防止のため自動再投稿を停止: '+cleanError(e),Date.now(),id).run();
+      .bind(confirmation+'重複防止のため自動再投稿を停止: '+cleanError(e),Date.now(),id).run();
     return {ok:false,phase:'publish',error:cleanError(e),needs_check:true};
   }
 }
