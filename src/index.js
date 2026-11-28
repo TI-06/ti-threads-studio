@@ -1,5 +1,5 @@
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
-import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation} from './automation.js';
+import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation,activateExistingDaily} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
 import {issueSession,verifySession,cookieValue,safeEqual,hashClient,sameOrigin,securityHeaders} from './security.js';
 import {exchangeCode,saveConnection,readConnection,getAuth,refreshConnection,createContainer,publishContainer,pullInsights} from './threads.js';
@@ -283,6 +283,7 @@ export default {
       if(!env.DB)return;
       const at=new Date(controller.scheduledTime||Date.now());
       try {await refreshConnection(env,false);}catch(e){console.warn('認証更新:',cleanError(e));}
+      try {await activateExistingDaily(env,Date.now());}catch(e){console.warn('初回の予約設定:',cleanError(e));}
       try {await runDue(env);}catch(e){console.warn('予約投稿:',cleanError(e));}
       if(at.getUTCMinutes()===0){try{await runInsights(env,5);}catch(e){console.warn('反応取得:',cleanError(e));}}
       if((at.getUTCHours()+9)%24===23 && at.getUTCMinutes()>=20){try{await syncKnowledge(env,at.getTime());}catch{console.warn('ナレッジ同期に失敗');}}
