@@ -89,6 +89,33 @@ export async function createContainer(post,auth) {
   if(post.image_url){data.image_url=post.image_url; if(post.alt_text) data.alt_text=post.alt_text;}
   return metaApi(`/${encodeURIComponent(auth.userId)}/threads`,data,auth.accessToken,'POST');
 }
+// The create response contains a container ID, not proof that Meta has finished processing.
+export async function getContainerStatus(containerId,auth){
+  const result=await metaApi('/'+encodeURIComponent(containerId),{fields:'status,error_message'},auth.accessToken);
+  return {status:String(result.status||''),error:String(result.error_message||'').slice(0,120)};
+}
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export async function waitContainerReady(containerId,auth,sleep=delay){
+  // Meta recommends ~30 seconds before trying to publish, and at most five status checks, once per minute.
+  await sleep(30_000);
+  let last='準備状況を取得できませんでした。';
+  for(let i=0;i<5;i++){
+    if(i)await sleep(60_000);
+    let state;
+    try{state=await getContainerStatus(containerId,auth);}
+    catch(e){
+      last=cleanError(e);
+      // A newly created container may temporarily be unavailable. Retry only reads, never a publish request.
+      if(/requested resource does not exist|HTTP (429|5[0-9][0-9])|接続できません/i.test(last))continue;
+      throw new Error('公開前の準備状況確認: '+last);
+    }
+    if(state.status==='FINISHED'||state.status==='PUBLISHED')return state.status;
+    if(state.status==='ERROR'||state.status==='EXPIRED')throw new Error('公開前の準備に失敗: '+state.status+(state.error?' '+cleanError(state.error):''));
+    if(state.status!=='IN_PROGRESS')throw new Error('Metaから不明な準備状態が返りました。公開は中止しました。');
+    last='Metaで投稿の準備中です。';
+  }
+  throw new Error('公開前の準備完了を確認できませんでした: '+last);
+}
 export async function publishContainer(containerId,auth) {
   return metaApi(`/${encodeURIComponent(auth.userId)}/threads_publish`,{creation_id:containerId},auth.accessToken,'POST');
 }
