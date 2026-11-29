@@ -27,7 +27,7 @@ async function init(){
   catch(e){showLogin();$('#loginError').textContent=e.message;}
   if(new URLSearchParams(location.search).has('connected')){history.replaceState(null,'','/');toast('Threadsアカウントを接続しました。');}
 }
-function goto(page){app.page=page;$$('.page').forEach(e=>e.classList.remove('active'));$(`#${page}Page`)?.classList.add('active');$$('.nav-btn').forEach(e=>e.classList.toggle('active',e.dataset.page===page));$('#breadCurrent').textContent=({home:'ダッシュボード',posts:'投稿一覧',editor:'投稿を作成',bulk:'一括登録',analysis:'投稿分析',automation:'自動運用',engagement:'返信・交流',settings:'設定'})[page]||'';$('.sidebar').classList.remove('open');if(page==='posts')renderPosts();if(page==='analysis')renderAnalysis();if(page==='settings')renderSettings();if(page==='automation'||page==='engagement')loadAutomation().catch(e=>toast(e.message,true));window.scrollTo(0,0);}
+function goto(page){app.page=page;$$('.page').forEach(e=>e.classList.remove('active'));$(`#${page}Page`)?.classList.add('active');$$('.nav-btn').forEach(e=>e.classList.toggle('active',e.dataset.page===page));$('#breadCurrent').textContent=({home:'ダッシュボード',posts:'投稿一覧',editor:'投稿を作成',bulk:'一括登録',analysis:'投稿分析',automation:'自動運用',engagement:'返信・交流',research:'SNSリサーチ',settings:'設定'})[page]||'';$('.sidebar').classList.remove('open');if(page==='posts')renderPosts();if(page==='analysis')renderAnalysis();if(page==='settings')renderSettings();if(page==='automation'||page==='engagement')loadAutomation().catch(e=>toast(e.message,true));if(page==='research')loadResearch().catch(e=>toast(e.message,true));window.scrollTo(0,0);}
 function kpi(title,num,foot){return `<div class="kpi"><div class="metric-label">${safe(title)}</div><div class="metric-num">${safe(num)}</div><div class="metric-foot">${safe(foot)}</div></div>`;}
 function renderHome(){
   const s=app.state;const list=app.posts;
@@ -230,4 +230,42 @@ function automationListeners(){
   });
 }
 
+let researchOffset=0,researchCursor=null,researchQuery=null;
+async function loadResearchSettings(){
+ const r=await api('/api/research/settings');
+ $('#researchEnabled').checked=r.enabled;
+ $('#researchKeywords').textContent=r.keywords.join('、');
+ const list=$('#researchRuns');list.replaceChildren();
+ for(const run of r.runs){const p=document.createElement('p');p.textContent=new Date(run.slot*3600000).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' / '+run.keyword+' / '+({ok:'成功',failed:'失敗',running:'処理中'}[run.status]||run.status)+' / 新規 '+run.added+'件';list.append(p);}
+}
+async function loadResearch(){
+ await loadResearchSettings();
+ const r=await api('/api/research?limit=50&offset='+researchOffset);
+ $('#researchTotal').textContent=fmt(r.total)+'件';
+ const list=$('#researchList');list.replaceChildren();
+ for(const p of r.posts){
+  const item=document.createElement('div');item.className='mini-item';
+  const a=document.createElement('a');a.textContent='元投稿を確認';
+  try{const u=new URL(p.url);if(u.protocol==='https:'&&['threads.net','www.threads.net','threads.com','www.threads.com'].includes(u.hostname)){a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';}}catch{}
+  const detail=document.createElement('p');detail.textContent=p.keyword+' / '+p.search_type+' / '+p.features.characters+'文字 / '+p.features.paragraphs+'段落 / '+(p.published_at||'投稿日不明');
+  item.append(a,detail);list.append(item);
+ }
+ if(!r.posts.length)list.textContent='収集済みの投稿はありません。';
+ $('#researchPrev').disabled=researchOffset===0;
+ $('#researchMore').disabled=researchOffset+50>=r.total;
+}
+async function runResearch(next){
+ if(!next){researchQuery={q:$('#researchKeyword').value,search_type:$('#researchType').value,limit:25};researchCursor=null;$('#researchNext').disabled=true;}
+ if(!researchQuery)return;
+ const r=await api('/api/research/collect','POST',{...researchQuery,after:next?researchCursor:null});
+ researchCursor=r.has_next?r.after:null;
+ $('#researchNext').disabled=!researchCursor;
+ $('#researchStatus').textContent='取得 '+r.received+'件 / 新規保存 '+r.added+'件';
+ researchOffset=0;await loadResearch();
+}
+$('#researchSave').addEventListener('click',()=>useBusy(async()=>{await api('/api/research/settings','POST',{enabled:$('#researchEnabled').checked});await loadResearchSettings();toast('設定を保存しました。');}));
+$('#researchForm').addEventListener('submit',e=>{e.preventDefault();useBusy(()=>runResearch(false));});
+$('#researchNext').addEventListener('click',()=>useBusy(()=>runResearch(true)));
+$('#researchPrev').addEventListener('click',()=>useBusy(async()=>{researchOffset=Math.max(0,researchOffset-50);await loadResearch();}));
+$('#researchMore').addEventListener('click',()=>useBusy(async()=>{researchOffset+=50;await loadResearch();}));
 listeners();automationListeners();clearEditor();updateClock();setInterval(updateClock,60000);init();

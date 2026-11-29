@@ -1,3 +1,6 @@
+import {exportResearch} from './research-export.js';
+import {researchStatus,setResearchEnabled,researchTick} from './research-auto.js';
+import {collectResearch,listResearch} from './research-store.js';
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
 import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation,activateExistingDaily} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
@@ -214,6 +217,10 @@ async function route(req,env) {
   if(!await isAuthenticated(req,env))return error('ログインしてください。',401);
   if(path==='/api/logout' && req.method==='POST')return json({ok:true},200,{'Set-Cookie':'ti_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure'});
   if(path==='/auth/start' && req.method==='GET')return beginOAuth(req,env);
+  if(path==='/api/research/settings' && req.method==='GET')return json(await researchStatus(env));
+  if(path==='/api/research/settings' && req.method==='POST')return json(await setResearchEnabled(env,await parseBody(req)));
+  if(path==='/api/research' && req.method==='GET')return json(await listResearch(env,Object.fromEntries(new URL(req.url).searchParams)));
+  if(path==='/api/research/collect' && req.method==='POST')return json(await collectResearch(env,await parseBody(req)));
   if(path==='/api/state' && req.method==='GET')return json(await getState(env));
   if(path==='/api/oauth-config' && req.method==='GET') return json({redirect_uri:redirectUri(req,env),app_id_suffix:String(env.THREADS_APP_ID).slice(-4),app_id_length:String(env.THREADS_APP_ID).length});
   if(path==='/api/posts' && req.method==='GET') {
@@ -275,7 +282,17 @@ export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
     if(!(path.startsWith('/api/')||path.startsWith('/auth/')))return env.ASSETS.fetch(req);
-    try { checkEnv(env); return await route(req,env); }
+    try {
+      checkEnv(env);
+      if(path==='/api/research/export'){
+        if(req.method!=='GET')return error('GETのみ対応',405);
+        if(!env.RESEARCH_EXPORT_TOKEN || String(env.RESEARCH_EXPORT_TOKEN).length<32)return error('取得API未設定',503);
+        if(!safeEqual(req.headers.get('Authorization')||'', 'Bearer '+env.RESEARCH_EXPORT_TOKEN))return error('認証が必要です',401);
+        const u=new URL(req.url);
+        return json(await exportResearch(env,Object.fromEntries(u.searchParams)));
+      }
+      return await route(req,env);
+    }
     catch(e) {return error(cleanError(e),/環境設定|D1データベース/.test(cleanError(e))?503:400);}
   },
   async scheduled(controller,env,ctx) {
@@ -287,6 +304,7 @@ export default {
       try {await runDue(env);}catch(e){console.warn('予約投稿:',cleanError(e));}
       if(at.getUTCMinutes()===0){try{await runInsights(env,5);}catch(e){console.warn('反応取得:',cleanError(e));}}
       if((at.getUTCHours()+9)%24===23 && at.getUTCMinutes()>=20){try{await syncKnowledge(env,at.getTime());}catch{console.warn('ナレッジ同期に失敗');}}
+      if(at.getUTCMinutes()===25){try{await researchTick(env,at.getTime());}catch(e){console.warn('リサーチ定期処理に失敗');}}
       // Keep periodic generation and reply sync independent of a failed Meta connection.
       if((at.getUTCHours()+9)%24===6 || at.getUTCMinutes()===10){
         try{await automationTick(env,at.getTime());}catch(e){console.warn('自動運用:',cleanError(e));}
