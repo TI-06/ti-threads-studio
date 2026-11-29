@@ -1,3 +1,4 @@
+import {collectResearch,listResearch} from './research-store.js';
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
 import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation,activateExistingDaily} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
@@ -214,6 +215,8 @@ async function route(req,env) {
   if(!await isAuthenticated(req,env))return error('ログインしてください。',401);
   if(path==='/api/logout' && req.method==='POST')return json({ok:true},200,{'Set-Cookie':'ti_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure'});
   if(path==='/auth/start' && req.method==='GET')return beginOAuth(req,env);
+  if(path==='/api/research' && req.method==='GET')return json(await listResearch(env,Object.fromEntries(new URL(req.url).searchParams)));
+  if(path==='/api/research/collect' && req.method==='POST')return json(await collectResearch(env,await parseBody(req)));
   if(path==='/api/state' && req.method==='GET')return json(await getState(env));
   if(path==='/api/oauth-config' && req.method==='GET') return json({redirect_uri:redirectUri(req,env),app_id_suffix:String(env.THREADS_APP_ID).slice(-4),app_id_length:String(env.THREADS_APP_ID).length});
   if(path==='/api/posts' && req.method==='GET') {
