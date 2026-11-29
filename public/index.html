@@ -28,6 +28,7 @@
       <button type="button" class="nav-btn" data-page="automation"><span class="nav-ico">◉</span> 自動運用</button>
       <button type="button" class="nav-btn" data-page="engagement"><span class="nav-ico">☏</span> 返信・交流</button>
       <button type="button" class="nav-btn" data-page="analysis"><span class="nav-ico">◷</span> 投稿分析</button>
+      <button type="button" class="nav-btn" data-page="research"><span class="nav-ico">⌕</span> SNSリサーチ</button>
       <button type="button" class="nav-btn" data-page="settings"><span class="nav-ico">⚙</span> 設定</button>
     </nav>
     <div class="sidebar-bottom"><div class="status-line"><span class="led" id="sideLed"></span><span id="sideStatus">接続状況を確認中</span></div><div class="side-bottom-actions"><a id="siteLink" href="https://ti-automation-studio.utiltoools.workers.dev/" target="_blank" rel="noreferrer">サイトを開く ↗</a><button type="button" id="logoutBtn">ログアウト</button></div></div>
@@ -68,6 +69,15 @@
         <div class="page-heading"><div><h1>返信・交流</h1><p>自分への返信や関連投稿を確認し、内容を選んで返信します。</p></div><button type="button" class="btn primary" id="syncEngagementBtn">候補を取得</button></div>
         <div class="panel"><h2>Threadsの権限</h2><p class="help-text">今までの接続を使ったままでも投稿予約は動きます。返信・検索には追加の権限が必要です。</p><div class="post-buttons"><a class="btn subtle" href="/auth/start?mode=replies">返信の権限で再接続</a><a class="btn primary" href="/auth/start?mode=engagement">返信・検索・メンションで再接続</a></div><div id="engagementLog" class="notice subdued"></div></div>
         <div class="panel secondary-panel"><div class="panel-head"><h2>返信候補</h2><select id="replyFilter" aria-label="返信状態"><option value="pending">未対応</option><option value="all">すべて</option><option value="sent">返信済み</option><option value="needs_check">確認が必要</option></select></div><div id="replyList"></div></div>
+      </section>
+      <section id="researchPage" class="page">
+        <div class="page-heading"><div><h1>SNSリサーチ</h1><p>公開投稿の文章構成を収集します。</p></div></div>
+        <div class="panel"><h2>投稿を収集</h2>
+        <form id="researchForm"><label>検索キーワード <input id="researchKeyword" required maxlength="100" placeholder="節約、子育てなど"></label>
+        <label>検索種別 <select id="researchType"><option value="TOP">人気</option><option value="RECENT">最新</option></select></label>
+        <button class="btn primary" type="submit">収集する</button><button class="btn subtle" id="researchNext" type="button" disabled>次のページ</button></form>
+        <p class="help-text">閲覧数・反応数は未取得です。人気検索は閲覧数順とは限りません。</p><p id="researchStatus" role="status"></p></div>
+        <div class="panel"><h2>収集済み投稿 <span id="researchTotal">—</span></h2><div id="researchList"></div><button type="button" class="btn subtle" id="researchPrev">前へ</button> <button type="button" class="btn subtle" id="researchMore">次へ</button></div>
       </section>
       <section id="settingsPage" class="page"><div class="page-heading"><div><p class="eyebrow">SETTINGS</p><h1>アカウント設定</h1><p>Threads接続と運用環境を確認できます。</p></div></div><div class="two-col"><div class="panel"><h2>Threadsの接続</h2><div id="connectionInfo" class="connection-info"></div><a href="/auth/start" class="btn primary" id="connectBtn">Metaアカウントと接続する</a><button type="button" class="btn subtle" id="refreshTokenBtn">認証を更新</button><button type="button" class="btn danger-link" id="disconnectBtn">接続を解除</button><p class="help-text">APIキーをこの画面やChatGPTに貼り付ける必要はありません。Metaの公式ログイン画面から接続します。</p></div><div class="panel"><h2>無料運用について</h2><div class="spec-line"><b>サーバー</b><span>Cloudflare Workers Free</span></div><div class="spec-line"><b>保存先</b><span>Cloudflare D1 Free</span></div><div class="spec-line"><b>自動投稿</b><span>5分間隔で予約確認</span></div><div class="spec-line"><b>接続先</b><span>Meta Threads公式API</span></div><div class="spec-line"><b>既存サイト</b><span>別のWorkerとして分離</span></div><p class="help-text">無料枠の上限を超えると処理が失敗する場合があります。自動で有料プランへ変更する機能はありません。</p></div></div></section>
     </main>
