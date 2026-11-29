@@ -1,3 +1,4 @@
+import {researchStatus,setResearchEnabled,researchTick} from './research-auto.js';
 import {collectResearch,listResearch} from './research-store.js';
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
 import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation,activateExistingDaily} from './automation.js';
@@ -215,6 +216,8 @@ async function route(req,env) {
   if(!await isAuthenticated(req,env))return error('ログインしてください。',401);
   if(path==='/api/logout' && req.method==='POST')return json({ok:true},200,{'Set-Cookie':'ti_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure'});
   if(path==='/auth/start' && req.method==='GET')return beginOAuth(req,env);
+  if(path==='/api/research/settings' && req.method==='GET')return json(await researchStatus(env));
+  if(path==='/api/research/settings' && req.method==='POST')return json(await setResearchEnabled(env,await parseBody(req)));
   if(path==='/api/research' && req.method==='GET')return json(await listResearch(env,Object.fromEntries(new URL(req.url).searchParams)));
   if(path==='/api/research/collect' && req.method==='POST')return json(await collectResearch(env,await parseBody(req)));
   if(path==='/api/state' && req.method==='GET')return json(await getState(env));
@@ -290,6 +293,7 @@ export default {
       try {await runDue(env);}catch(e){console.warn('予約投稿:',cleanError(e));}
       if(at.getUTCMinutes()===0){try{await runInsights(env,5);}catch(e){console.warn('反応取得:',cleanError(e));}}
       if((at.getUTCHours()+9)%24===23 && at.getUTCMinutes()>=20){try{await syncKnowledge(env,at.getTime());}catch{console.warn('ナレッジ同期に失敗');}}
+      if(at.getUTCMinutes()===25){try{await researchTick(env,at.getTime());}catch(e){console.warn('リサーチ定期処理に失敗');}}
       // Keep periodic generation and reply sync independent of a failed Meta connection.
       if((at.getUTCHours()+9)%24===6 || at.getUTCMinutes()===10){
         try{await automationTick(env,at.getTime());}catch(e){console.warn('自動運用:',cleanError(e));}
