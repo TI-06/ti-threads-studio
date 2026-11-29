@@ -1,4 +1,4 @@
-import {driveConfigured,syncResearchDay} from './research-drive.js';
+import {exportResearch} from './research-export.js';
 import {researchStatus,setResearchEnabled,researchTick} from './research-auto.js';
 import {collectResearch,listResearch} from './research-store.js';
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
@@ -217,8 +217,6 @@ async function route(req,env) {
   if(!await isAuthenticated(req,env))return error('ログインしてください。',401);
   if(path==='/api/logout' && req.method==='POST')return json({ok:true},200,{'Set-Cookie':'ti_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure'});
   if(path==='/auth/start' && req.method==='GET')return beginOAuth(req,env);
-  if(path==='/api/research/drive' && req.method==='GET')return json({configured:driveConfigured(env)});
-  if(path==='/api/research/drive' && req.method==='POST')return json(await syncResearchDay(env,(await parseBody(req)).day));
   if(path==='/api/research/settings' && req.method==='GET')return json(await researchStatus(env));
   if(path==='/api/research/settings' && req.method==='POST')return json(await setResearchEnabled(env,await parseBody(req)));
   if(path==='/api/research' && req.method==='GET')return json(await listResearch(env,Object.fromEntries(new URL(req.url).searchParams)));
@@ -284,7 +282,17 @@ export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
     if(!(path.startsWith('/api/')||path.startsWith('/auth/')))return env.ASSETS.fetch(req);
-    try { checkEnv(env); return await route(req,env); }
+    try {
+      checkEnv(env);
+      if(path==='/api/research/export'){
+        if(req.method!=='GET')return error('GETのみ対応',405);
+        if(!env.RESEARCH_EXPORT_TOKEN || String(env.RESEARCH_EXPORT_TOKEN).length<32)return error('取得API未設定',503);
+        if(!safeEqual(req.headers.get('Authorization')||'', 'Bearer '+env.RESEARCH_EXPORT_TOKEN))return error('認証が必要です',401);
+        const u=new URL(req.url);
+        return json(await exportResearch(env,Object.fromEntries(u.searchParams)));
+      }
+      return await route(req,env);
+    }
     catch(e) {return error(cleanError(e),/環境設定|D1データベース/.test(cleanError(e))?503:400);}
   },
   async scheduled(controller,env,ctx) {
