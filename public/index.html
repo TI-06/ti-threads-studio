@@ -72,6 +72,7 @@
       </section>
       <section id="researchPage" class="page">
         <div class="page-heading"><div><h1>SNSリサーチ</h1><p>公開投稿の文章構成を収集します。</p></div></div>
+        <div class="panel"><h2>自動収集</h2><label><input type="checkbox" id="researchEnabled"> 自動収集を有効にする</label> <button type="button" class="btn primary" id="researchSave">設定を保存</button><p class="help-text">毎日最大500件。重複や検索結果によって新規件数は変わります。</p><details><summary>検索キーワード・実行履歴</summary><p id="researchKeywords"></p><div id="researchRuns"></div></details></div>
         <div class="panel"><h2>投稿を収集</h2>
         <form id="researchForm"><label>検索キーワード <input id="researchKeyword" required maxlength="100" placeholder="節約、子育てなど"></label>
         <label>検索種別 <select id="researchType"><option value="TOP">人気</option><option value="RECENT">最新</option></select></label>
