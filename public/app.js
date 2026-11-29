@@ -257,10 +257,11 @@ async function loadResearch(){
 async function runResearch(next){
  if(!next){researchQuery={q:$('#researchKeyword').value,search_type:$('#researchType').value,limit:25};researchCursor=null;$('#researchNext').disabled=true;}
  if(!researchQuery)return;
- const r=await api('/api/research/collect','POST',{...researchQuery,after:next?researchCursor:null});
+ $('#researchStatus').textContent='Threadsから投稿を取得中です…';
+ let r;try{r=await api('/api/research/collect','POST',{...researchQuery,after:next?researchCursor:null});}catch(e){$('#researchStatus').textContent='収集失敗：'+e.message;return;}
  researchCursor=r.has_next?r.after:null;
  $('#researchNext').disabled=!researchCursor;
- $('#researchStatus').textContent='取得 '+r.received+'件 / 新規保存 '+r.added+'件';
+ $('#researchStatus').textContent='API応答 '+(r.raw_count??'不明')+'件 / 対象外 '+(r.excluded_count??'不明')+'件 / 取得 '+r.received+'件 / 新規保存 '+r.added+'件'+(r.raw_count===0?'（検索結果が空です。人気検索や別のキーワードをお試しください）':'');
  researchOffset=0;await loadResearch();
 }
 $('#researchSave').addEventListener('click',()=>useBusy(async()=>{await api('/api/research/settings','POST',{enabled:$('#researchEnabled').checked});await loadResearchSettings();toast('設定を保存しました。');}));
