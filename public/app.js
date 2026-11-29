@@ -231,7 +231,15 @@ function automationListeners(){
 }
 
 let researchOffset=0,researchCursor=null,researchQuery=null;
+async function loadResearchSettings(){
+ const r=await api('/api/research/settings');
+ $('#researchEnabled').checked=r.enabled;
+ $('#researchKeywords').textContent=r.keywords.join('、');
+ const list=$('#researchRuns');list.replaceChildren();
+ for(const run of r.runs){const p=document.createElement('p');p.textContent=new Date(run.slot*3600000).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' / '+run.keyword+' / '+({ok:'成功',failed:'失敗',running:'処理中'}[run.status]||run.status)+' / 新規 '+run.added+'件';list.append(p);}
+}
 async function loadResearch(){
+ await loadResearchSettings();
  const r=await api('/api/research?limit=50&offset='+researchOffset);
  $('#researchTotal').textContent=fmt(r.total)+'件';
  const list=$('#researchList');list.replaceChildren();
@@ -255,6 +263,7 @@ async function runResearch(next){
  $('#researchStatus').textContent='取得 '+r.received+'件 / 新規保存 '+r.added+'件';
  researchOffset=0;await loadResearch();
 }
+$('#researchSave').addEventListener('click',()=>useBusy(async()=>{await api('/api/research/settings','POST',{enabled:$('#researchEnabled').checked});await loadResearchSettings();toast('設定を保存しました。');}));
 $('#researchForm').addEventListener('submit',e=>{e.preventDefault();useBusy(()=>runResearch(false));});
 $('#researchNext').addEventListener('click',()=>useBusy(()=>runResearch(true)));
 $('#researchPrev').addEventListener('click',()=>useBusy(async()=>{researchOffset=Math.max(0,researchOffset-50);await loadResearch();}));
