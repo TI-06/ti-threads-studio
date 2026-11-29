@@ -1,3 +1,4 @@
+import {driveConfigured,syncResearchDay} from './research-drive.js';
 import {researchStatus,setResearchEnabled,researchTick} from './research-auto.js';
 import {collectResearch,listResearch} from './research-store.js';
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
@@ -216,6 +217,8 @@ async function route(req,env) {
   if(!await isAuthenticated(req,env))return error('ログインしてください。',401);
   if(path==='/api/logout' && req.method==='POST')return json({ok:true},200,{'Set-Cookie':'ti_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure'});
   if(path==='/auth/start' && req.method==='GET')return beginOAuth(req,env);
+  if(path==='/api/research/drive' && req.method==='GET')return json({configured:driveConfigured(env)});
+  if(path==='/api/research/drive' && req.method==='POST')return json(await syncResearchDay(env,(await parseBody(req)).day));
   if(path==='/api/research/settings' && req.method==='GET')return json(await researchStatus(env));
   if(path==='/api/research/settings' && req.method==='POST')return json(await setResearchEnabled(env,await parseBody(req)));
   if(path==='/api/research' && req.method==='GET')return json(await listResearch(env,Object.fromEntries(new URL(req.url).searchParams)));
