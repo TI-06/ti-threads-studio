@@ -11,7 +11,7 @@ export async function collectResearch(env,input){
   const r=await env.DB.prepare('INSERT OR IGNORE INTO research_posts(id,url,published_at,observed_at,keyword,search_type,features) VALUES(?,?,?,?,?,?,?)').bind(p.id,p.url,p.published_at,p.observed_at,p.keyword,p.search_type,JSON.stringify(p.features)).run();
   added+=Number(r.meta?.changes||0);
  }
- return {received:result.posts.length,added,after:result.after,has_next:result.has_next};
+ return {raw_count:result.raw_count,excluded_count:result.excluded_count,received:result.posts.length,added,after:result.after,has_next:result.has_next};
 }
 export async function listResearch(env,input={}){
  await ensureResearch(env);
