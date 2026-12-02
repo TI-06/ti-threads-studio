@@ -177,3 +177,49 @@ dbTest('週間原稿をそのまま35件予約、再実行は重複なし・AI�
  assert.equal((await importEditorial(env,now,plan)).count,0);assert.equal(x.calls,0);
  assert.equal(x.db.prepare("SELECT status FROM posts WHERE id='manual'").get().status,'draft');
 });
+
+function previousEditorial(plan){
+ return {...plan,days:plan.days.map(({revision,...d})=>({...d,posts:d.posts.map(({replacesText,...p})=>({...p,text:replacesText}))}))};
+}
+dbTest('予約済み旧原稿35件を改訂、同一ID・同一日時・同一状態を維持',async()=>{
+ const x=makeEnv(),env=x.bindings,now=Date.now();
+ const plan={version:2,source:'ChatGPT',days:editorial.days.map((d,i)=>({...d,date:jstDay(now+(i+1)*86400000)}))};
+ assert.equal((await importEditorial(env,now,previousEditorial(plan))).count,35);
+ const read=()=>x.db.prepare("SELECT id,raw_text,body,scheduled_at,status,category FROM posts ORDER BY scheduled_at").all();
+ const before=read();
+ const result=await importEditorial(env,now+1000,plan);
+ assert.equal(result.ok,true);assert.equal(result.count,0);assert.equal(result.revised,35);assert.equal(result.preserved,0);
+ const after=read();
+ assert.deepEqual(after.map(p=>p.raw_text),plan.days.flatMap(d=>d.posts.map(p=>p.text)));
+ assert.deepEqual(after.map(p=>p.body),after.map(p=>p.raw_text));
+ assert.deepEqual(after.map(({raw_text,body,...p})=>p),before.map(({raw_text,body,...p})=>p));
+ assert.equal((await importEditorial(env,now+2000,plan)).revised,0);
+ assert.equal(read().length,35);assert.equal(x.calls,0);
+});
+dbTest('改訂は手動編集・公開済・日時変更・送信試行済を保護し、未編集だけ更新',async()=>{
+ const x=makeEnv(),env=x.bindings,now=Date.now(),day=jstDay(now+86400000);
+ const plan={version:2,source:'ChatGPT',days:[{...editorial.days[0],date:day}]};
+ assert.equal((await importEditorial(env,now,previousEditorial(plan))).count,5);
+ const read=()=>x.db.prepare("SELECT * FROM posts ORDER BY created_at,id").all();
+ const saved=JSON.parse(x.db.prepare("SELECT ids FROM studio_daily WHERE day=?").get(day).ids);
+ const ids=saved.map(x=>x.id);
+ x.db.prepare("UPDATE posts SET raw_text='手動編集した原稿',body='手動編集した原稿',updated_at=updated_at+100 WHERE id=?").run(ids[0]);
+ x.db.prepare("UPDATE posts SET status='published',remote_id='published',published_at=? WHERE id=?").run(now,ids[1]);
+ x.db.prepare("UPDATE posts SET scheduled_at=scheduled_at+60000 WHERE id=?").run(ids[2]);
+ x.db.prepare("UPDATE posts SET attempts=1 WHERE id=?").run(ids[3]);
+ const before=read();
+ const r=await importEditorial(env,now+1000,plan);assert.equal(r.ok,true);assert.equal(r.revised,1);assert.equal(r.preserved,4);assert.equal(r.count,0);
+ const after=read();for(const id of ids.slice(0,4))assert.deepEqual(after.find(p=>p.id===id),before.find(p=>p.id===id));
+ assert.equal(after.find(p=>p.id===ids[4]).raw_text,plan.days[0].posts[4].text);
+ assert.equal(after.find(p=>p.id===ids[4]).scheduled_at,before.find(p=>p.id===ids[4]).scheduled_at);
+ assert.equal(after.length,5);
+});
+dbTest('下書きの改訂は公開予約に変えず、本人による編集・取込再実行を保護',async()=>{
+ const x=makeEnv(),env=x.bindings,now=Date.now(),day=jstDay(now+86400000);
+ await saveAutomationSettings(env,{enabled:true,mode:'draft'});
+ const plan={version:2,source:'ChatGPT',days:[{...editorial.days[0],date:day}]};
+ assert.equal((await importEditorial(env,now,previousEditorial(plan))).count,5);
+ const r=await importEditorial(env,now+1000,plan);assert.equal(r.revised,5);
+ assert.equal(x.db.prepare("SELECT count(*) n FROM posts WHERE status='draft' AND scheduled_at IS NULL").get().n,5);
+ assert.equal((await importEditorial(env,now+2000,plan)).revised,0);
+});
