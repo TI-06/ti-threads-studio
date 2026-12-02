@@ -165,13 +165,13 @@ async function loadAutomation(){
 }
 function renderAutomation(){
   if(!autoData)return;
-  const {config,days,report,ai,day,knowledge,nextSlots}=autoData;
-  $('#nextSchedule').innerHTML='<p class="muted small">'+safe(day)+'</p>'+ (nextSlots||[]).map((slot,i)=>'<div class="spec-line"><b>'+safe(slot)+'</b><span>'+['仕事のあるある','仕事で使える小ネタ','実務の経験','会話・悩み'][i]+'</span></div>').join('');
+  const {config,days,report,day,knowledge,nextSlots,editorialReady,editorialDate,nextCategories,editorialDays}=autoData;
+  $('#nextSchedule').innerHTML='<p class="muted small">'+safe(day)+(editorialReady?'・ChatGPT原稿あり':'・原稿待ち（時刻は参考候補）')+'</p>'+ (nextSlots||[]).map((slot,i)=>'<div class="spec-line"><b>'+safe(slot)+'</b><span>'+safe(nextCategories?.[i]||['朝','昼','午後','夕方','夜'][i])+'</span></div>').join('');
   $('#knowledgeStatus').textContent=!knowledge?.configured?'未設定：Cloudflare Secret KNOWLEDGE_GITHUB_TOKEN が必要です。':knowledge.error?'同期エラー：'+knowledge.error:knowledge.successDay?'最終成功：'+knowledge.successDay+'（比較可能な投稿：'+knowledge.count+'件）':'設定済み・初回同期待ち';
   $('#knowledgeSyncBtn').disabled=!knowledge?.configured;
   $('#autoEnabled').value=String(config.enabled);$('#autoMode').value=config.mode;$('#autoEngagement').value=String(config.engagement);
-  $('#automationAi').textContent=ai?'文章作成機能：接続済み':'文章作成機能：未接続（当日原稿のみ利用可能）';
-  $('#generateDailyBtn').textContent=day+' の4件を作成';
+  $('#automationAi').textContent=editorialReady?'ChatGPT完成原稿：'+(editorialDays?.[0]||day)+'〜'+(editorialDays?.at(-1)||day)+'（未登録分を取り込み）':'ChatGPT完成原稿：'+day+' 分の反映待ち（最新 '+(editorialDate||'なし')+'）';
+  $('#generateDailyBtn').textContent='週間完成原稿を取り込む';
   $('#dailyRuns').innerHTML=days.length?days.map(d=>{
     const posts=(d.ids||[]).map(x=>({slot:x.slot,pattern:x.pattern,p:app.posts.find(p=>p.id===x.id)}));
     const hasDraft=posts.some(x=>x.p?.status==='draft'&&Date.parse(d.day+'T'+x.slot+':00+09:00')>Date.now()+60000);
@@ -182,7 +182,7 @@ function renderAutomation(){
     (d.source?'<p class="muted small">作成元：'+safe(d.source)+'</p>':'')+
     posts.map(x=>'<div class="daily-item"><div><b>'+safe(x.p?.scheduled_at?new Date(x.p.scheduled_at).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hour12:false}):x.slot)+'</b><small>'+safe(x.p?stateNames[x.p.status]:'削除済み／一覧外')+'</small><small>'+safe(x.pattern||'未分類')+'</small></div><div>'+safe(x.p?.raw_text||'')+'</div>'+(x.p&&['draft','scheduled','failed'].includes(x.p.status)?'<button type="button" class="btn subtle sm" data-action="edit" data-id="'+safe(x.p.id)+'">編集</button>':'')+'</div>').join('')+
     (hasDraft?'<button type="button" class="btn primary" data-approve-day="'+safe(d.day)+'">確認済みの原稿を予約する</button>':'')+'</article>';
-  }).join(''):'<div class="empty">原稿はまだありません。上のボタンから4件を作成できます。</div>';
+  }).join(''):'<div class="empty">原稿はまだありません。ChatGPTで完成原稿を用意すると取り込めます。</div>';
   $('#automationReport').innerHTML='<p class="muted">'+safe(report.note)+'</p><div class="kpis">'+kpi('比較できる投稿',fmt(report.n),'公開から24時間以上')+kpi('表示数の中央値',report.median_views??'—','14日間の取得済み投稿')+kpi('合計返信数',fmt(report.replies),'同じ対象投稿')+'</div>'+
   (report.categories.length?'<h3>投稿の種類別</h3><div class="auto-table"><table><thead><tr><th>種類</th><th>件数</th><th>表示中央値</th><th>返信数</th><th>いいね</th></tr></thead><tbody>'+report.categories.map(x=>'<tr><td>'+safe(x.category)+'</td><td>'+fmt(x.n)+'</td><td>'+fmt(x.median_views)+'</td><td>'+fmt(x.replies)+'</td><td>'+fmt(x.likes)+'</td></tr>').join('')+'</tbody></table></div>':'')+
   (report.time_experiments?.length?'<h3>予約時刻の検証（公開反応）</h3><div class="auto-table"><table><thead><tr><th>時刻</th><th>件数</th><th>反応中央値</th></tr></thead><tbody>'+report.time_experiments.map(x=>'<tr><td>'+safe(x.slot)+'</td><td>'+fmt(x.n)+'</td><td>'+fmt(x.median)+'</td></tr>').join('')+'</tbody></table></div>':'')+
@@ -209,12 +209,12 @@ function automationListeners(){
   $('#knowledgeSyncBtn').addEventListener('click',()=>useBusy(async()=>{const r=await api('/api/automation/knowledge-sync','POST',{});await loadAutomation();toast(r.skipped?r.message:r.ok?'実測結果を保存しました。':r.error,!r.skipped&&!r.ok);}));
   $('#saveAutoSettings').addEventListener('click',()=>useBusy(async()=>{
     const config={enabled:$('#autoEnabled').value==='true',mode:$('#autoMode').value,engagement:$('#autoEngagement').value==='true'};
-    if(config.enabled&&config.mode==='scheduled'&&autoData?.config.mode!=='scheduled'&&!confirm('毎日作成された4件を確認なしで予約・公開する設定です。原稿の内容は自動作成なので、最初は下書きで確認することをおすすめします。変更しますか？'))return;
+    if(config.enabled&&config.mode==='scheduled'&&autoData?.config.mode!=='scheduled'&&!confirm('毎日作成された5件を確認なしで予約・公開する設定です。ChatGPTの完成原稿がそのまま公開されます。変更しますか？'))return;
     await api('/api/automation/settings','POST',config);await loadAutomation();toast('自動運用設定を保存しました。');
   }));
   $('#generateDailyBtn').addEventListener('click',()=>useBusy(async()=>{
-    if(autoData?.config.enabled&&autoData?.config.mode==='scheduled'&&!confirm('4件を作成し、そのまま予約します。よろしいですか？'))return;
-    const r=await api('/api/automation/generate','POST',{});await load();await loadAutomation();toast(r.skipped?r.message:'4件の原稿を'+(r.status==='scheduled'?'予約':'下書き保存')+'しました。');
+    if(autoData?.config.enabled&&autoData?.config.mode==='scheduled'&&!confirm('未登録の週間完成原稿をそのまま予約します。よろしいですか？'))return;
+    const r=await api('/api/automation/generate','POST',{});await load();await loadAutomation();toast(r.count+'件を登録しました。'+(r.results?.some(x=>x.error)?'一部未登録です。日別原稿を確認してください。':''));
   }));
   $('#syncEngagementBtn').addEventListener('click',()=>useBusy(async()=>{
     const r=await api('/api/automation/engagement','POST',{});await loadAutomation();toast(r.skipped?r.message:'候補 '+fmt(r.added)+'件・返信案 '+fmt(r.drafted)+'件'+(Object.keys(r.errors||{}).length?'（取得エラーは画面で確認）':''));
@@ -270,3 +270,4 @@ $('#researchNext').addEventListener('click',()=>useBusy(()=>runResearch(true)));
 $('#researchPrev').addEventListener('click',()=>useBusy(async()=>{researchOffset=Math.max(0,researchOffset-50);await loadResearch();}));
 $('#researchMore').addEventListener('click',()=>useBusy(async()=>{researchOffset+=50;await loadResearch();}));
 listeners();automationListeners();clearEditor();updateClock();setInterval(updateClock,60000);init();
+
