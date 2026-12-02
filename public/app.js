@@ -213,8 +213,8 @@ function automationListeners(){
     await api('/api/automation/settings','POST',config);await loadAutomation();toast('自動運用設定を保存しました。');
   }));
   $('#generateDailyBtn').addEventListener('click',()=>useBusy(async()=>{
-    if(autoData?.config.enabled&&autoData?.config.mode==='scheduled'&&!confirm('未登録の週間完成原稿をそのまま予約します。よろしいですか？'))return;
-    const r=await api('/api/automation/generate','POST',{});await load();await loadAutomation();toast(r.count+'件を登録しました。'+(r.results?.some(x=>x.error)?'一部未登録です。日別原稿を確認してください。':''));
+    if(autoData?.config.enabled&&autoData?.config.mode==='scheduled'&&!confirm('未登録の週間原稿を予約し、改訂があれば未編集・未公開の原稿だけ差し替えます。よろしいですか？'))return;
+    const r=await api('/api/automation/generate','POST',{});await load();await loadAutomation();toast(r.count+'件を新規登録、'+(r.revised||0)+'件を改訂しました。'+(r.preserved?'既存の'+r.preserved+'件は維持しました。':'')+(r.results?.some(x=>x.error)?'一部未反映です。日別原稿を確認してください。':''));
   }));
   $('#syncEngagementBtn').addEventListener('click',()=>useBusy(async()=>{
     const r=await api('/api/automation/engagement','POST',{});await loadAutomation();toast(r.skipped?r.message:'候補 '+fmt(r.added)+'件・返信案 '+fmt(r.drafted)+'件'+(Object.keys(r.errors||{}).length?'（取得エラーは画面で確認）':''));
