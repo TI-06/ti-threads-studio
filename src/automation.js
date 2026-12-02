@@ -3,8 +3,10 @@ import {getAuth,readConnection,metaApi,publishContainer} from './threads.js';
 import editorial from './daily-editorial.json' with {type:'json'};
 
 const DAY=86400000, HOUR=3600000;
-export const TIME_OPTIONS=[['07:15','07:45','08:15','08:45'],['11:45','12:15','12:45','13:15'],['17:45','18:15','18:45','19:15'],['20:45','21:15','21:45','22:15']];
+export const TIME_OPTIONS=[['07:15','07:45','08:15','08:45'],['11:45','12:15','12:45','13:15'],['15:15','15:45','16:15','16:45'],['17:45','18:15','18:45','19:15'],['20:45','21:15','21:45','22:15']];
 const EARLIEST=TIME_OPTIONS[0][0];
+const POST_COUNT=TIME_OPTIONS.length;
+const editorialFor=day=>editorial.days?.find(d=>d.date===day);
 const AI_MODEL='@cf/openai/gpt-oss-20b';
 const DEFAULTS={enabled:true,mode:'scheduled',engagement:true};
 const FIELDS='id,username,text,permalink,timestamp';
@@ -99,19 +101,36 @@ export function hasTextVariety(items){
  return lengths.filter(n=>n>=120).length>=2&&Math.max(...lengths)-Math.min(...lengths)>=40&&items.some(p=>p.text.split('\n').filter(x=>x.trim()).length>=3);
 }
 export function validateDrafts(items,previous=[],allowLink=false){
- if(!Array.isArray(items)||items.length!==4)throw new Error('原稿が4件そろいませんでした。');
+ if(!Array.isArray(items)||items.length!==POST_COUNT)throw new Error('原稿が5件そろいませんでした。');
  const seen=[...previous];let links=0;
  return items.map((p,i)=>{
    const text=validateBody(p?.text);
    if([...text].length<30||[...text].length>360||BANNED.test(text)||!/\p{Script=Hiragana}|\p{Script=Katakana}/u.test(text)||seen.some(x=>similar(text,x)))throw new Error('原稿の重複・文体・長さを確認してください。');
    seen.push(text);
-   const category=CATEGORIES.includes(p.category)?p.category:['業務あるある','便利技','改善事例','その他'][i];
+   const category=CATEGORIES.includes(p.category)?p.category:['業務あるある','便利技','改善事例','開発相談','その他'][i];
    let tool='';
    const permitted=['/tools/excel-diff','/tools/data-cleaner','/tools/dashboard-builder','/tools/automation-diagnosis'];
    if(allowLink&&category==='無料ツール'&&permitted.includes(p.tool)&&links===0){tool=p.tool;links++;}
    return {text,category,tool,pattern:normalizePattern(p.pattern)};
  });
 }
+// ChatGPT is the editor; the Worker is only the validator and scheduler.
+export function validateEditorial(brief,day,previous=[]){
+ if(!brief||brief.date!==day||brief.source!=='ChatGPT'||brief.version!==2)throw new Error('ChatGPTの完成原稿（'+day+'）がまだ届いていません。別の日の原稿や自動生成では代用しません。');
+ if(typeof brief.direction!=='string'||!brief.direction.trim())throw new Error('投稿方針が記録されていません。');
+ if(!Array.isArray(brief.posts)||brief.posts.length!==POST_COUNT)throw new Error('完成原稿は5件必要です。');
+ for(let i=0;i<POST_COUNT;i++){
+   const item=brief.posts[i];
+   if(!item||!CATEGORIES.includes(item.category)||!PATTERNS.includes(item.pattern)||!TIME_OPTIONS[i].includes(item.time))throw new Error('完成原稿の'+(i+1)+'件目の分類・型・予約時刻を確認してください。');
+   if(typeof item.text!=='string'||item.text!==item.text.trim())throw new Error('完成原稿の本文形式を確認してください。');
+ }
+ const allowLink=Number(day.slice(-2))%3===0;
+ const drafts=validateDrafts(brief.posts,previous,allowLink);
+ if(drafts.some((d,i)=>d.tool!==(brief.posts[i].tool||'')))throw new Error('許可されていないリンク先、またはリンク数です。');
+ if(!hasTextVariety(drafts))throw new Error('完成原稿5件の文章量・構成を見直してください。');
+ return {drafts,slots:brief.posts.map(x=>x.time),summary:brief.direction.slice(0,500)};
+}
+
 async function claimDaily(env,day,now,retry){
  // One owner for each day, with explicit retry only after a failed generation.
  const r=await env.DB.prepare("INSERT OR IGNORE INTO studio_daily(day,state,started) VALUES(?,'running',?)").bind(day,now).run();
@@ -120,29 +139,16 @@ async function claimDaily(env,day,now,retry){
  const updated=await env.DB.prepare("UPDATE studio_daily SET state='running',started=?,error='' WHERE day=? AND (state='failed' OR (state='running' AND started<?))").bind(now,day,now-30*60000).run();
  return !!updated.meta.changes;
 }
-export async function generateDaily(env,day=targetDay(),retry=false,now=Date.now()){
+export async function generateDaily(env,day=targetDay(),retry=false,now=Date.now(),brief=editorialFor(day)){
  await ensureAutomation(env);
- if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||![jstDay(now),jstDay(now+DAY)].includes(day)||slotAt(day,EARLIEST)<=now+60000)throw new Error('4件の予約時刻を過ぎています。翌日分を作成してください。');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<jstDay(now)||day>jstDay(now+7*DAY)||slotAt(day,EARLIEST)<=now+60000)throw new Error('予約可能な日付または最初の予約時刻を確認してください。');
  if(!await claimDaily(env,day,now,retry))return {skipped:true,message:'この日の原稿は作成済み、または作成中です。'};
  try{
    const rows=await recentPosts(env,now),report=reportFromPosts(rows,now);
    const previous=(await env.DB.prepare("SELECT raw_text FROM posts WHERE created_at>=? ORDER BY created_at DESC LIMIT 90").bind(now-30*DAY).all()).results?.map(x=>x.raw_text)||[];
-   const brief=editorial.date===day?editorial:null;
-   const slots=chooseSlots(day,brief,report.time_experiments);
+   const {drafts,slots,summary}=validateEditorial(brief,day,previous);
+   const source='ChatGPT完成原稿';
    if(slotAt(day,slots[0])<=now+60000)throw new Error('初回の予約時刻を過ぎています。');
-   let drafts,summary,source='Cloudflare';
-   const allowLink=(Number(day.slice(-2))%3===0);
-   try{
-     const result=await aiJson(env,STYLE+' 1日4本を異なる角度で書く。朝:あるある、昼:具体的な操作や小さな工夫、夕:実在の経験を一般化、夜:会話。体験の捏造禁止。一律2行にしない。短い共感や会話は60〜110字、具体的な手順・実務の比較は120〜260字、必要なら180〜300字。4本のうち2本以上は120字以上で、1〜2本は3段落以上。冒頭に具体的な状況か結論。自然な改行、実用的な内容を優先し、水増しや毎回の同じ締めは禁止。最大360字。編集案の型を参考にし、実際の構成に該当する場合のみpatternに共感から改善/結論先出し/失敗から学ぶ/比較・選び方/会話のきっかけ/小さな手順のどれかを指定、該当しなければ未分類。JSON {posts:[{text,category,tool,pattern}],summary:string}。categoryは業務あるある/便利技/改善事例/無料ツール/開発相談/その他。リンク日は有用な場合のみ1本、toolは提示された既存URLパスのみ。summaryは分析と翌日方針を100字程度。', {day,report,previous:previous.slice(0,25).map(x=>x.slice(0,180)),editorial:brief,allowLink,tools:['/tools/excel-diff','/tools/data-cleaner','/tools/dashboard-builder','/tools/automation-diagnosis']});
-     drafts=validateDrafts(result.posts,previous,allowLink);
-     if(!hasTextVariety(drafts))throw new Error('4件の構成・文章量が似すぎています。');
-     summary=String(result.summary||report.note).slice(0,500);
-   }catch(e){
-     if(!brief)throw e;
-     drafts=validateDrafts(brief.posts,previous,allowLink);
-     if(!hasTextVariety(drafts))throw new Error('編集案も文章量・構成の確認が必要です。');
-     source='ChatGPT原稿';summary=report.note+' 生成サービスが利用できないため、事前に用意した当日分の原稿を採用。';
-   }
    const ids=drafts.map((p,i)=>({id:crypto.randomUUID(),slot:slots[i],pattern:p.pattern}));
    // Read latest setting just before writing; never auto-publish when disabled.
    const latest=await settings(env);
@@ -155,8 +161,24 @@ export async function generateDaily(env,day=targetDay(),retry=false,now=Date.now
    statements.push(env.DB.prepare("UPDATE studio_daily SET state='done',finished=?,ids=?,summary=?,source=?,error='' WHERE day=? AND state='running'").bind(Date.now(),JSON.stringify(ids),summary,source,day));
    statements.push(env.DB.prepare("INSERT INTO studio_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind('daily-report:'+day,JSON.stringify(report)));
    await env.DB.batch(statements);
-   return {ok:true,day,count:4,status,source,summary,slots};
+   return {ok:true,day,count:POST_COUNT,status,source,summary,slots};
  }catch(e){const error=cleanError(e);await env.DB.prepare("UPDATE studio_daily SET state='failed',finished=?,error=? WHERE day=? AND state='running'").bind(Date.now(),error,day).run();throw new Error(error);}
+}
+
+export async function importEditorial(env,now=Date.now(),plan=editorial){
+ await ensureAutomation(env);
+ if(plan?.version!==2||plan.source!=='ChatGPT'||!Array.isArray(plan.days)||plan.days.length>7)throw new Error('ChatGPTの週間完成原稿の形式を確認してください。');
+ const valid=plan.days.filter(d=>d.date>=jstDay(now)&&d.date<=jstDay(now+7*DAY)&&slotAt(d.date,EARLIEST)>now+60000);
+ const existing=(await env.DB.prepare("SELECT day,state,source,started FROM studio_daily WHERE day>=? AND day<=?").bind(jstDay(now),jstDay(now+7*DAY)).all()).results||[];
+ const results=[];
+ for(const brief of valid){
+   const old=existing.find(r=>r.day===brief.date);
+   if(old?.state==='done'){results.push({day:brief.date,skipped:true,source:old.source});continue;}
+   if(old&&now-old.started<15*60000){results.push({day:brief.date,skipped:true,message:'再試行待ち'});continue;}
+   try{results.push(await generateDaily(env,brief.date,true,now,brief));}
+   catch(e){results.push({day:brief.date,error:cleanError(e)});}
+ }
+ return {ok:results.every(r=>!r.error),count:results.reduce((n,r)=>n+(r.count||0),0),results};
 }
 export async function approveDay(env,day,now=Date.now()){
  await ensureAutomation(env);const a=await env.DB.prepare("SELECT ids FROM studio_daily WHERE day=? AND state='done'").bind(day).first();
@@ -296,15 +318,19 @@ export async function activateExistingDaily(env,now=Date.now()){
 
 export async function automationState(env){
  await ensureAutomation(env);const conn=await readConnection(env),account=conn?.user_id||'';
- const [config,days,rows,replies,log,reports]=await Promise.all([settings(env),env.DB.prepare("SELECT * FROM studio_daily ORDER BY day DESC LIMIT 7").all(),recentPosts(env),env.DB.prepare("SELECT * FROM studio_replies WHERE account=? ORDER BY CASE status WHEN 'ready' THEN 0 WHEN 'new' THEN 1 WHEN 'needs_check' THEN 2 ELSE 3 END, CASE source WHEN 'reply' THEN 0 WHEN 'mention' THEN 1 ELSE 2 END, posted_at DESC LIMIT 100").bind(account).all(),env.DB.prepare("SELECT value FROM studio_settings WHERE key='engagement_log'").first(),env.DB.prepare("SELECT key,value FROM studio_settings WHERE key LIKE 'daily-report:%' ORDER BY key DESC LIMIT 7").all()]);
+ const [config,days,rows,replies,log,reports]=await Promise.all([settings(env),env.DB.prepare("SELECT * FROM studio_daily ORDER BY day DESC LIMIT 14").all(),recentPosts(env),env.DB.prepare("SELECT * FROM studio_replies WHERE account=? ORDER BY CASE status WHEN 'ready' THEN 0 WHEN 'new' THEN 1 WHEN 'needs_check' THEN 2 ELSE 3 END, CASE source WHEN 'reply' THEN 0 WHEN 'mention' THEN 1 ELSE 2 END, posted_at DESC LIMIT 100").bind(account).all(),env.DB.prepare("SELECT value FROM studio_settings WHERE key='engagement_log'").first(),env.DB.prepare("SELECT key,value FROM studio_settings WHERE key LIKE 'daily-report:%' ORDER BY key DESC LIMIT 7").all()]);
  const snapshots=Object.fromEntries((reports.results||[]).map(r=>[r.key.slice(13),JSON.parse(r.value)]));
  const planDay=targetDay();const report=reportFromPosts(rows);
  const planned=(days.results||[]).find(x=>x.day===planDay&&x.state==='done');
- const nextSlots=planned?JSON.parse(planned.ids).map(x=>x.slot):chooseSlots(planDay,editorial.date===planDay?editorial:null,report.time_experiments);
- return {config,nextSlots,days:(days.results||[]).map(x=>({...x,ids:JSON.parse(x.ids),snapshot:snapshots[x.day]||null})),report,replies:replies.results||[],log:log?JSON.parse(log.value):null,ai:!!env.AI,day:targetDay()};
+ const brief=editorialFor(planDay);let ready=false;
+ try{validateEditorial(brief,planDay);ready=true;}catch{}
+ const nextSlots=planned?JSON.parse(planned.ids).map(x=>x.slot):chooseSlots(planDay,ready?brief:null,report.time_experiments);
+ const supplied=editorial.days||[];
+ return {config,nextSlots,editorialReady:ready,editorialDate:supplied.at(-1)?.date||'',nextCategories:ready?brief.posts.map(p=>p.category):[],editorialDays:supplied.map(d=>d.date),days:(days.results||[]).map(x=>({...x,ids:JSON.parse(x.ids),snapshot:snapshots[x.day]||null})),report,replies:replies.results||[],log:log?JSON.parse(log.value):null,ai:!!env.AI,day:targetDay()};
 }
 export async function automationTick(env,now=Date.now()){
  await ensureAutomation(env);const config=await settings(env);const hour=jstHour(now),minute=new Date(now).getUTCMinutes();
- if(config.enabled&&hour===6&&minute%15===0){try{await generateDaily(env,jstDay(now),minute>0,now);}catch(e){console.warn('原稿作成:',cleanError(e));}}
+ if(config.enabled){try{const r=await importEditorial(env,now);if(r.results.some(x=>x.error))console.warn('完成原稿登録:',r.results.filter(x=>x.error));}catch(e){console.warn('完成原稿登録:',cleanError(e));}}
  if(config.engagement&&hour>=8&&hour<=22&&minute===10){try{await syncEngagement(env,now);}catch(e){await engagementLog(env,{at:now,errors:{接続:cleanError(e)}});}}
 }
+
