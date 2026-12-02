@@ -2,7 +2,7 @@ import {exportResearch} from './research-export.js';
 import {researchStatus,setResearchEnabled,researchTick} from './research-auto.js';
 import {collectResearch,listResearch} from './research-store.js';
 import {syncKnowledge,knowledgeStatus} from './knowledge.js';
-import {automationState,saveAutomationSettings,generateDaily,approveDay,syncEngagement,replyAction,automationTick,targetDay,ensureAutomation,activateExistingDaily} from './automation.js';
+import {automationState,saveAutomationSettings,importEditorial,approveDay,syncEngagement,replyAction,automationTick,ensureAutomation,activateExistingDaily} from './automation.js';
 import {charCount,validateBody,normalizeTopic,validateImage,validateDestination,composePost,parseSchedule,csvEscape,cleanError,CATEGORIES} from './logic.js';
 import {issueSession,verifySession,cookieValue,safeEqual,hashClient,sameOrigin,securityHeaders} from './security.js';
 import {exchangeCode,saveConnection,readConnection,getAuth,refreshConnection,createContainer,publishContainer,pullInsights} from './threads.js';
@@ -243,7 +243,7 @@ async function route(req,env) {
   if(path==='/api/automation' && req.method==='GET')return json({...await automationState(env),knowledge:await knowledgeStatus(env)});
   if(path==='/api/automation/knowledge-sync' && req.method==='POST')return json(await syncKnowledge(env));
   if(path==='/api/automation/settings' && req.method==='POST')return json(await saveAutomationSettings(env,await parseBody(req)));
-  if(path==='/api/automation/generate' && req.method==='POST')return json(await generateDaily(env,targetDay(),true));
+  if(path==='/api/automation/generate' && req.method==='POST')return json(await importEditorial(env));
   if(path==='/api/automation/approve' && req.method==='POST')return json(await approveDay(env,(await parseBody(req)).day));
   if(path==='/api/automation/engagement' && req.method==='POST')return json(await syncEngagement(env,Date.now(),true));
   const replyMatch=path.match(/^\/api\/automation\/replies\/(\d{5,30})\/(save|send|skip)$/);
@@ -306,9 +306,10 @@ export default {
       if((at.getUTCHours()+9)%24===23 && at.getUTCMinutes()>=20){try{await syncKnowledge(env,at.getTime());}catch{console.warn('ナレッジ同期に失敗');}}
       if(at.getUTCMinutes()===25){try{await researchTick(env,at.getTime());}catch(e){console.warn('リサーチ定期処理に失敗');}}
       // Keep periodic generation and reply sync independent of a failed Meta connection.
-      if((at.getUTCHours()+9)%24===6 || at.getUTCMinutes()===10){
+      {
         try{await automationTick(env,at.getTime());}catch(e){console.warn('自動運用:',cleanError(e));}
       }
     } catch(e) {console.warn('定期処理でエラー（秘密情報なし）:',cleanError(e));}
   }
 };
+
