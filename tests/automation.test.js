@@ -9,7 +9,8 @@ import worker from '../src/index.js';
 import {issueSession} from '../src/security.js';
 const fixed=Date.parse('2026-11-28T06:00:00+09:00');
 const actual=Date.now();
-const editorial=JSON.parse(readFileSync(new URL('../src/daily-editorial.json',import.meta.url),'utf8'));
+const activeEditorial=JSON.parse(readFileSync(new URL('../src/daily-editorial.json',import.meta.url),'utf8'));
+const editorial=JSON.parse(readFileSync(new URL('./fixtures/editorial-revision-20261203.json',import.meta.url),'utf8'));
 const examples=editorial.days[0].posts;
 const fixture=day=>({...editorial.days[0],date:day,posts:examples.map((p,i)=>({...p,time:chooseSlots(day,null)[i]}))});
 function fakeDb(){
@@ -222,4 +223,13 @@ dbTest('下書きの改訂は公開予約に変えず、本人による編集・
  const r=await importEditorial(env,now+1000,plan);assert.equal(r.revised,5);
  assert.equal(x.db.prepare("SELECT count(*) n FROM posts WHERE status='draft' AND scheduled_at IS NULL").get().n,5);
  assert.equal((await importEditorial(env,now+2000,plan)).revised,0);
+});
+
+
+test('現行週間原稿は35件、旧原稿とも重複せずリンク条件を守る',()=>{
+ const seen=editorial.days.flatMap(d=>d.posts.map(p=>p.text));
+ assert.equal(activeEditorial.days.length,7);
+ let links=0;
+ for(const brief of activeEditorial.days){const r=validateEditorial(brief,brief.date,seen);assert.equal(r.drafts.length,5);seen.push(...r.drafts.map(p=>p.text));links+=r.drafts.filter(p=>p.tool).length;}
+ assert.equal(links,2);
 });
